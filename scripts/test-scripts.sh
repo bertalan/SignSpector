@@ -43,6 +43,17 @@ skip() {
 }
 # The branch that reports a missing link outside Windows closes its block too.
 block_close() { blocks_open=$((blocks_open - 1)); }
+# The summary guards. Outside Windows nothing may be skipped: OS=Windows_NT reads the system a
+# second way, apart from the pwd -W probe that chose the skips, as test-cleanup.sh does. Every
+# block must end in block_end or skip.
+summary_guards() {
+    if { [ "$skip_calls" -ne 0 ] || [ "$skipped" -ne 0 ]; } && [ "${OS:-}" != Windows_NT ]; then
+        failed=$((failed + 1)); echo "FAIL: $skip_calls blocks ($skipped checks) skipped outside Windows" >&2
+    fi
+    if [ "$blocks_open" -ne 0 ]; then
+        failed=$((failed + 1)); echo "FAIL: $blocks_open blocks ended in neither block_end nor skip" >&2
+    fi
+}
 expect() { # expect <description> <expected exit> <actual exit>
     if [ "$2" -eq "$3" ]; then passed=$((passed + 1)); else
         failed=$((failed + 1)); echo "FAIL: $1 (expected exit $2, got $3)" >&2; fi
@@ -1460,13 +1471,58 @@ expect_reason "merge-ready: a red check stops the wait even while another runs" 
 expect "skip adds the checks of its block, one call, one block closed" 0 $?
 ( block_checks=0; blocks_open=1; failed=0; skip "self-test" 2>/dev/null; [ "$failed" -eq 1 ] )
 expect "skip of a block with no checks fails" 0 $?
-# Outside Windows nothing may be skipped. OS=Windows_NT reads the system a second way, apart
-# from the pwd -W probe that chose the skips, as test-cleanup.sh does.
-if { [ "$skip_calls" -ne 0 ] || [ "$skipped" -ne 0 ]; } && [ "${OS:-}" != Windows_NT ]; then
-    failed=$((failed + 1)); echo "FAIL: $skip_calls blocks ($skipped checks) skipped outside Windows" >&2
-fi
-if [ "$blocks_open" -ne 0 ]; then
-    failed=$((failed + 1)); echo "FAIL: $blocks_open blocks ended in neither block_end nor skip" >&2
-fi
+# The summary guards, on every system: each one fails the run on its own fault, so removing
+# one is noticed even when nothing was skipped.
+guard_case() { # guard_case <skip calls> <skipped> <open blocks> <OS|unset>: prints the new failures
+    ( skip_calls=$1; skipped=$2; blocks_open=$3; failed=0
+      if [ "$4" = unset ]; then unset OS; else OS=$4; fi
+      summary_guards 2>/dev/null; echo "$failed" )
+}
+[ "$(guard_case 1 2 0 '')" = 1 ]; expect "guards: a skip outside Windows fails" 0 $?
+[ "$(guard_case 0 2 0 '')" = 1 ]; expect "guards: checks skipped outside Windows fail" 0 $?
+[ "$(guard_case 1 0 0 '')" = 1 ]; expect "guards: a skip call outside Windows fails" 0 $?
+[ "$(guard_case 1 2 0 Windows_NT)" = 0 ]; expect "guards: a skip on Windows passes" 0 $?
+[ "$(guard_case 1 2 0 Linux)" = 1 ]; expect "guards: a skip on another system fails" 0 $?
+[ "$(guard_case 1 2 0 unset)" = 1 ]; expect "guards: a skip with OS unset fails" 0 $?
+[ "$(guard_case 0 0 1 Windows_NT)" = 1 ]; expect "guards: a block left open fails" 0 $?
+[ "$(guard_case 0 0 -1 '')" = 1 ]; expect "guards: a block closed twice fails" 0 $?
+[ "$(guard_case 1 2 1 Windows_NT)" = 1 ]; expect "guards: a block left open fails on Windows with skips" 0 $?
+[ "$(guard_case 1 2 1 '')" = 2 ]; expect "guards: a skip and an open block both count" 0 $?
+[ "$(guard_case 0 0 0 '')" = 0 ]; expect "guards: nothing skipped, no block open passes" 0 $?
+# The same over a grid of values, against an expectation written another way. Each case starts
+# from 0 or 3 earlier failures, and the FAIL messages are counted: one per failure added.
+guard_want() { # guard_want <calls> <skipped> <open> <OS|unset> <earlier failures>
+    want=$5
+    case "$1,$2" in 0,0) ;; *) case "$4" in Windows_NT) ;; *) want=$((want + 1)) ;; esac ;; esac
+    case "$3" in 0) ;; *) want=$((want + 1)) ;; esac
+    echo "$want $((want - $5))"
+}
+grid_bad=0
+for gc in 0 1 2; do for gk in 0 1 2; do for go in -2 -1 0 1 2; do
+for gs in unset '' Linux Windows Windows_NT; do for gf in 0 3; do
+    got=$( skip_calls=$gc; skipped=$gk; blocks_open=$go; failed=$gf
+           if [ "$gs" = unset ]; then unset OS; else OS=$gs; fi
+           summary_guards 2>"$work/guards.err"
+           echo "$failed $(grep -c '^FAIL: ' "$work/guards.err")" )
+    if [ "$got" != "$(guard_want "$gc" "$gk" "$go" "$gs" "$gf")" ]; then
+        grid_bad=$((grid_bad + 1))
+        echo "guards grid: calls=$gc skipped=$gk open=$go OS=$gs earlier=$gf gives $got" >&2
+    fi
+done; done; done; done; done
+[ "$grid_bad" -eq 0 ]; expect "guards: 450 cases of the grid" 0 $?
+# The FAIL messages name the counts.
+( skip_calls=1; skipped=2; blocks_open=3; unset OS; failed=0; summary_guards 2>"$work/guards.err" )
+printf '%s\n' 'FAIL: 1 blocks (2 checks) skipped outside Windows' \
+    'FAIL: 3 blocks ended in neither block_end nor skip' | cmp -s - "$work/guards.err"
+expect "guards: the FAIL messages name the counts" 0 $?
+# The summary runs them: the line before the summary line is the call. A run cannot see its own
+# summary, so this reads the script.
+awk '/^echo "scripts tests:/ { print prev } { prev = $0 }' "$src/test-scripts.sh" |
+    grep -qx summary_guards
+expect "guards: the summary runs them" 0 $?
+# The last line turns failures into the exit status, which the hooks and CI read.
+[ "$(tail -n 1 "$src/test-scripts.sh")" = '[ "$failed" -eq 0 ]' ]
+expect "the last line gives the exit status" 0 $?
+summary_guards
 echo "scripts tests: $passed passed, $failed failed, $skipped skipped"
 [ "$failed" -eq 0 ]

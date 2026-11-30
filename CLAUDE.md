@@ -135,13 +135,14 @@ do, references point to functions or options that never existed, work is left ha
   is left (roadmap 0.6, decided on 2026-11-25).
 
   Roadmap steps have "Done when" lists: the checks that prove a step done. A phase starts with the
-  first PR that works on one of its steps. The first commit of that PR gives the lists of every
-  step of the phase not yet done (`[ ]`), before any code. From step 0.6 on, a step is marked
-  `[x]` only when every item of its list has its evidence. Evidence is a test, a commit or a file.
-  Steps marked `[x]` before have no list. The PR description maps each item to its evidence. The
-  reviewer checks the lists in every review of a change that works on a step; the auditor checks
-  them too (owner's decisions, 2026-11-27 and 2026-11-30). Phases 0 and 1 got their lists in step
-  0.6.
+  first PR that works on one of its steps: the PR of its branch, `step/<step>-...`. Editing the
+  roadmap text of a step is not work on it. The first commit of that PR gives the lists of every
+  step of the phase not yet done (`[ ]`), before any code. A step that has a list is marked `[x]`
+  only when every item has its evidence. Evidence is a test, a commit or a file. The steps marked
+  `[x]` before step 0.6 was done have no list. The PR description maps each item to its evidence.
+  The reviewer checks the lists in every review of a change that works on a step; the auditor
+  checks them too (owner's decisions, 2026-11-27 and 2026-11-30). Phases 0 and 1 got their lists
+  in step 0.6.
 
   Merge it into `main` locally by fast-forward:
   `git switch main && git merge --ff-only step/x && git push`. The merged commits are the same

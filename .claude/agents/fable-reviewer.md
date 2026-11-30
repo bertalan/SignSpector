@@ -100,8 +100,9 @@ The brief holds:
    `NO_COLOR` and `--plain` are honoured. Prompts have no time limit. The HTML is semantic,
    keyboard operable and has sufficient contrast. Anything installed is recorded for
    `uninstall`, which removes only what SignSpector installed and never user data.
-6. The "Done when" lists hold. When the change works on a roadmap step, every step of its
-   phase not yet done (`[ ]`) needs a "Done when" list in `docs/roadmap.md`. The first commit
+6. The "Done when" lists hold. When the change is on the branch of a roadmap step
+   (`step/<step>-...`), every step of its phase not yet done (`[ ]`) needs a "Done when" list
+   in `docs/roadmap.md`. Editing the roadmap text of a step is not work on it. The first commit
    of the PR that starts a phase gives them. A missing list is a finding. Each item the PR or
    the message claims needs its evidence: a test, a commit or a file. When the change marks a
    step `[x]`, every item of its list needs its evidence; one with none is a false claim

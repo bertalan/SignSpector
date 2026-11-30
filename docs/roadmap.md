@@ -164,14 +164,22 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
     - a symbolic link inside a searched root is not followed, and the report skips it without a
       line.
 
-    One limit of its tests: on Windows, 8 checks of the marker search may be skipped. That
-    happens when Git Bash's `ln -s` makes a copy instead of a link. They are the test of links
-    into the corpus (2 checks) and the six linked-root tests (6 checks). Those rules are then
-    tested on macOS and Linux only. `test-scripts.sh` counts the skipped checks and prints the
-    number, as `test-cleanup.sh` does. Each block states its number of checks once. A block
-    that runs a different number fails the run, and so does any skip outside Windows (owner's
-    decision, 2026-11-27, audit 0012, F1). A self-test of `skip`, run on every system, checks
-    that it adds the checks of its block; `test-cleanup.sh` has the same self-test.
+    One limit of its tests: on Windows, 8 checks of the marker search may be skipped. That happens
+    when Git Bash's `ln -s` makes a copy instead of a link. They are the test of links into the
+    corpus (2 checks) and the six linked-root tests (6 checks). Those rules are then tested on macOS
+    and Linux only. `test-scripts.sh` counts the skipped checks and prints the number, as
+    `test-cleanup.sh` does. Each block states its number of checks once. A block that runs a
+    different number fails the run, and so does any skip outside Windows (owner's decision,
+    2026-11-27, audit 0012, F1). A self-test of `skip`, run on every system, checks that it adds the
+    checks of its block; `test-cleanup.sh` has the same self-test. The end-of-run checks have tests
+    of their own: `summary_guards` in `test-scripts.sh` and `skips_allowed` in `test-cleanup.sh`.
+    They run on every system, over a grid of counts and `OS` values, against an expectation written
+    another way. A named test checks the counts in the FAIL messages. Each script also reads itself,
+    to check that its summary runs them and that its last line gives the exit status. Before,
+    removing any of the three checks left every run green on macOS and Linux. Known limit: the
+    checks that read a script look at single lines, the last one before the summary line and the
+    last line of the file. What runs before them is not noticed: for example a function defined
+    again, a condition put before the call, or the counters reset to zero.
   - "Done when" for every step not yet done of a phase that has started: a list of checks that
     prove the step is done. The PR description maps each item to its evidence: a test, a commit
     or a file. The reviewer and the auditor check that list. Steps 0.3, 0.6 and 1.1 to 1.7 get
@@ -281,7 +289,11 @@ With pure functions for names and confirmation, and a writer that never overwrit
     - each of the three cases has a test;
     - an envelope name with a forbidden character gives a portable output name (1.1);
     - a name left with no extension (`x.p7m` gives `x`) has a test: it gets no extension until
-      content sniffing (R18, step 3.8).
+      content sniffing (R18, step 3.8);
+    - a name whose stem is empty after stripping (`.pdf.p7m` gives `.pdf`) gets a portable name
+      (1.1);
+    - `.m7m` names have a test too (R1a);
+    - the PR names the R34 cases left and the step that tests them.
 - [ ] 1.4 i18n skeleton (R27): pick the mechanism (Fluent or `rust-i18n`, decided with the
   user), English and Italian, `--lang`, OS language detection. Needed before any message below.
   First decide the questions "Before 1.4" in `docs/design.md`.

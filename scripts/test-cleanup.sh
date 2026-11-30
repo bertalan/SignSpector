@@ -28,6 +28,9 @@ check() { if eval "$2"; then ok; else bad "$1"; fi; } # check <description> <she
 # tests that need those are skipped there, and counted.
 skipped=0
 skip() { skipped=$((skipped + $1)); echo "SKIP ($1 checks): $2" >&2; }
+# Skips are for Windows only: read the system a second way (Windows sets OS=Windows_NT, also
+# in Git Bash), so a broken switch cannot turn the safety checks off everywhere.
+skips_allowed() { [ "${OS:-}" = Windows_NT ] || [ "$skipped" -eq 0 ]; }
 on_windows=0
 case $(uname -s) in MINGW*|MSYS*|CYGWIN*) on_windows=1 ;; esac
 # A block that cannot run on Windows:
@@ -325,9 +328,40 @@ check "protection ignores letter case"        '[ -f tests/Corpus/x.orig ] && [ -
 ( skipped=4; skip 3 "self-test" 2>/dev/null; [ "$skipped" -eq 7 ] ); r=$?
 check "skip adds the checks it is given"      '[ $r -eq 0 ]'
 
-# Skips are for Windows only: read the system a second way (Windows sets OS=Windows_NT, also
-# in Git Bash), so a broken switch cannot turn the safety checks off everywhere.
-check "no skipped checks outside Windows"     '[ "${OS:-}" = Windows_NT ] || [ "$skipped" -eq 0 ]'
+# The guard of the summary, on every system: it fails a skip outside Windows and passes one on
+# Windows. On macOS and Linux OS is not set at all.
+( unset OS; skipped=1; skips_allowed ); r=$?
+check "guard: a skip with OS unset fails"     '[ $r -eq 1 ]'
+( OS=; skipped=1; skips_allowed ); r=$?
+check "guard: a skip outside Windows fails"   '[ $r -eq 1 ]'
+( OS=; skipped=5; skips_allowed ); r=$?
+check "guard: five skips outside Windows fail" '[ $r -eq 1 ]'
+( OS=Linux; skipped=1; skips_allowed ); r=$?
+check "guard: a skip on another system fails" '[ $r -eq 1 ]'
+( OS=Windows_NT; skipped=1; skips_allowed ); r=$?
+check "guard: a skip on Windows passes"       '[ $r -eq 0 ]'
+( OS=; skipped=0; skips_allowed ); r=$?
+check "guard: no skip passes"                 '[ $r -eq 0 ]'
+# The same over a grid of values, against an expectation written another way.
+grid_bad=0
+for gk in 0 1 2 5; do for gs in unset '' Linux Windows Windows_NT; do
+    ( skipped=$gk; if [ "$gs" = unset ]; then unset OS; else OS=$gs; fi; skips_allowed ); r=$?
+    case "$gk,$gs" in 0,*|*,Windows_NT) want=0 ;; *) want=1 ;; esac
+    if [ "$r" -ne "$want" ]; then
+        grid_bad=$((grid_bad + 1)); echo "guard grid: skipped=$gk OS=$gs gives $r" >&2
+    fi
+done; done
+check "guard: 20 cases of the grid"           '[ $grid_bad -eq 0 ]'
+# The summary runs it: the last check before the summary line is the guard. A run cannot see
+# its own summary, so this reads the script.
+last=$(awk '/^echo "cleanup tests:/ { print last } NF { last = $0 }' "$src/test-cleanup.sh")
+want="check \"no skipped checks outside Windows\"     'skips_allowed'"
+check "guard: the summary runs it"            '[ "$last" = "$want" ]'
+# The last line turns failures into the exit status, which the hooks and CI read.
+end=$(tail -n 1 "$src/test-cleanup.sh")
+check "the last line gives the exit status"   '[ "$end" = "[ \"\$failed\" -eq 0 ]" ]'
+
+check "no skipped checks outside Windows"     'skips_allowed'
 
 echo "cleanup tests: $passed passed, $failed failed, $skipped skipped"
 [ "$failed" -eq 0 ]
