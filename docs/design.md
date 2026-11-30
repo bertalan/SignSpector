@@ -615,6 +615,8 @@ here.
 - Translation mechanism (for example Fluent `.ftl` files embedded in the executable, or
   `rust-i18n`), OS language detection (`sys-locale`), how dates and numbers are formatted per
   language.
+- What does `--lang` do with a code that has no translation: refuse with exit 2, or use English
+  and say so?
 
 ### Before 1.5 (walk and count)
 - A file named exactly `.p7m` (no stem) is not an envelope today: should the report list it as

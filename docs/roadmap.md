@@ -2,14 +2,16 @@
 
 ## How does a step get done?
 
-Each step is test-driven: red, green, refactor. A new `fable-reviewer` agent reviews the changes
-of each commit before they are committed; the audit report is the one exception (`CLAUDE.md`). A
-step is done when the review of its last changes is APPROVED and CI is green on all four jobs on
-its last commit. Only then is its PR merged (owner's decision, 2026-11-24). Each step writes the
-tests of R34 for the commands and modules it introduces, as soon as they can be tested. R34 is
-the only list of these tests; the review of each step checks the step against it (owner's
-decision, 2026-11-24). Mark the step done here (`[x]`) in the PR that completes it; the
-coherence audit checks that the mark is true. Requirements (R…) are in `docs/design.md`.
+Each step is test-driven: red, green, refactor. A new `fable-reviewer` agent reviews the changes of
+each commit before they are committed; the audit report is the one exception (`CLAUDE.md`). A step
+is done when every item of its "Done when" list has its evidence. Its last changes must also be
+APPROVED, and CI green on all four jobs on its last commit. Only then is its PR merged (owner's
+decision, 2026-11-24). Before the merge, `sh scripts/merge-ready.sh <PR number>` must say ready.
+Every step not yet done of a phase that has started has that list (`CLAUDE.md`). Each step writes
+the tests of R34 for the commands and modules it introduces, as soon as they can be tested. R34 is
+the only list of these tests; the review of each step checks the step against it (owner's decision,
+2026-11-24). Mark the step done here (`[x]`) in the PR that completes it; the coherence audit checks
+that the mark is true. Requirements (R…) are in `docs/design.md`.
 
 ## Why this order?
 
@@ -47,8 +49,20 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
   - no `--yes` or `--expect`;
   - `scripts/cleanup.sh` removes its safe leftovers without asking.
 - [ ] 0.3 Fixture generator `scripts/make-fixtures.sh` (Homebrew `openssl@3`): test CA, signers,
-  simple `.p7m`/`.p7s`, `.tsd`. Synthetic identities only. Private keys are never committed:
-  they are generated at test time or kept in `target/`.
+  simple `.p7m`/`.p7s`, a test TSA and its RFC 3161 tokens (`openssl ts`). Synthetic identities
+  only. Private keys are never committed: they are generated at test time or kept in `target/`.
+  The `.tsd` fixture is made by Rust test helpers, as `docs/design.md` says, not by this script
+  (owner's decision, 2026-11-28).
+  - Done when:
+    - the script makes a test CA, signers, a `.p7m`, and a `.p7s` beside the file it signs;
+    - it makes a test TSA and a time-stamp token for a signed file;
+    - its tests were written first;
+    - `openssl cms -verify` accepts each `.p7m` and `.p7s` it makes, the `.p7s` with its file;
+    - `openssl ts -verify` accepts each token it makes;
+    - every identity it writes is synthetic: `Mario Rossi Test`, `example.com`, invalid codici
+      fiscali;
+    - no private key is in the tree, and `check-public.sh` passes;
+    - each of its rules was broken on a copy, and a test failed.
 - [x] 0.4 Writing guide (`docs/writing.md`). Texts answer the reader's questions, with the
   answer first and short sentences. Code and commands stay verbatim. Texts use no machine-made
   patterns (after Wikipedia's "Signs of AI writing"). Rewrite README, design, roadmap,
@@ -158,9 +172,12 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
     that runs a different number fails the run, and so does any skip outside Windows (owner's
     decision, 2026-11-27, audit 0012, F1). A self-test of `skip`, run on every system, checks
     that it adds the checks of its block; `test-cleanup.sh` has the same self-test.
-  - "Done when" for every step: a list of checks that prove the step is done. The PR
-    description maps each item to its evidence: a test, a commit or a file. The reviewer and
-    the auditor check that list. The open steps get theirs in this step.
+  - "Done when" for every step not yet done of a phase that has started: a list of checks that
+    prove the step is done. The PR description maps each item to its evidence: a test, a commit
+    or a file. The reviewer and the auditor check that list. Steps 0.3, 0.6 and 1.1 to 1.7 get
+    theirs in this step. Each later phase gets its lists in the first PR that starts it (owner's
+    decision, 2026-11-27). The first commit of that PR gives them, before any code (owner's
+    decision, 2026-11-30).
   - `scripts/merge-ready.sh`, test first. It waits until the four CI jobs are green on the
     exact head of the PR, and stops if the head moves. It also checks that the last verdict
     comment is APPROVED and quotes the tree of that head. The merge goes ahead only after it.
@@ -208,6 +225,17 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
   - Still open: a note of audit 0012, not a finding. Four of the five commits in its range
     mainly close minor points moved from the commit before. The PR size of about 400 changed
     lines is set; the owner may still weigh the note against it.
+  - Done when:
+    - the point closed first is done: a0fba6d, 9e356e9;
+    - `docs/lessons.md` holds its first lessons: 09c56df, 3d5286d;
+    - `scripts/merge-ready.sh` is done, with its tests and breakages: d0dcdc1, 87735e6;
+    - the model by risk, the missing-test rule and the owner's answers are in `CLAUDE.md` and
+      here: 3219a83;
+    - `CLAUDE.md` and both agent prompts state the "Done when" rule;
+    - steps 0.3, 0.6 and 1.1 to 1.7 have their lists;
+    - the findings of audits 0012 and 0013 are closed: 2a245c9, bbb6797, b773d1b, 3219a83;
+    - the end-of-run checks against a skip outside Windows (both script tests) and against a
+      block left open (`scripts/test-scripts.sh`) have tests, with their breakages.
 
 ## Phase 1: how do we write files safely, before any cryptography?
 
@@ -229,14 +257,42 @@ With pure functions for names and confirmation, and a writer that never overwrit
     - an empty result, which gives the fallback name.
   - Property tests (`proptest`): the output is always valid on all three systems, and idempotent
     (`portable(portable(x)) == portable(x)`).
+  - Done when:
+    - each rule above has a unit test, seen red first;
+    - leading spaces and unpaired surrogates have a test too (R32);
+    - `changed` is true exactly when the name differs from the input (R32);
+    - both property tests pass;
+    - the file-name cases R34 lists that this module can test on its own have tests;
+    - the PR names the R34 cases left and the step that tests them.
 - [ ] 1.2 Collision key and free name (R17, R32): `collision_key` ignores case and
   normalization. `next_free_name("x.pdf", taken)` gives `x (1).pdf`, `x (2).pdf`..., still
   within the length limit.
+  - Done when:
+    - `collision_key` gives one key for names that differ only in case or normalization;
+    - `next_free_name` gives `(1)`, `(2)` in order, keeping the extension, within the length
+      limit;
+    - each `(n)` variant is a portable name (R32);
+    - a property test shows that its result never has the `collision_key` of a taken name;
+    - the NFC/NFD and case collisions R34 lists have tests at unit level;
+    - the PR names the R34 cases left and the step that tests them.
 - [ ] 1.3 Output name from the envelope name (R16; R18 without content sniffing for now):
   `Relazione.pdf.p7m` -> `Relazione.pdf`, nested `.pdf.p7m.tsd`, uppercase extensions.
+  - Done when:
+    - each of the three cases has a test;
+    - an envelope name with a forbidden character gives a portable output name (1.1);
+    - a name left with no extension (`x.p7m` gives `x`) has a test: it gets no extension until
+      content sniffing (R18, step 3.8).
 - [ ] 1.4 i18n skeleton (R27): pick the mechanism (Fluent or `rust-i18n`, decided with the
   user), English and Italian, `--lang`, OS language detection. Needed before any message below.
   First decide the questions "Before 1.4" in `docs/design.md`.
+  - Done when:
+    - the owner's choice of mechanism and the answers "Before 1.4" are in `docs/design.md`;
+    - tests cover `--lang`, the OS language and the English fallback (R27);
+    - a test covers `--lang` with a code that has no translation, as "Before 1.4" decides;
+    - a test fails when a source string has no Italian translation;
+    - a test loads a language from its translation files alone, with no code change (R27);
+    - a run with `--lang` saves no preference: it writes nothing but its own output (R27);
+    - the placeholder message of `src/main.rs` is gone.
 - [ ] 1.5 Walk and count (R1b, R2, R19, R28). First decide the questions "Before 1.5" in
   `docs/design.md`.
   - One or more folders, a row per folder and the total.
@@ -248,6 +304,16 @@ With pure functions for names and confirmation, and a writer that never overwrit
     network share roots.
   - Detection of a risky run: a sensitive folder, or more than 10,000 files of any kind over all
     the folders, subfolders included.
+  - Done when:
+    - the answers "Before 1.5" are in `docs/design.md`;
+    - each bullet above has a test;
+    - each kind of sensitive folder is tested selected directly and through a symbolic link
+      (R34);
+    - the risky-run limit is tested at 10,000 and 10,001 files, also as a total over several
+      folders;
+    - overlapping folders count once, also by letter case, symbolic link or trailing slash;
+    - all folders empty stop the run;
+    - the PR names the R34 cases left and the step that tests them.
 - [ ] 1.6 Confirmation logic (R28–R30). First decide the questions "Before 1.6" in
   `docs/design.md`.
   - Pure functions turn the counts, the folder, the way the run started (terminal, dialog via
@@ -256,12 +322,37 @@ With pure functions for names and confirmation, and a writer that never overwrit
   - The question is a typed count (R28 risky run, R29) or a yes/no question with default No
     (R30). Typestate `ConfirmedPlan`.
   - The dialogs themselves come with the menus (5.2).
+  - Done when:
+    - the answers "Before 1.6" are in `docs/design.md`;
+    - tests cover each way a run starts, for each command, in an ordinary and in a risky run,
+      with and without `--plan`;
+    - only the right typed number confirms; any other answer never does (R30);
+    - a yes/no question defaults to No;
+    - a `ConfirmedPlan` can be built only from a confirmed answer;
+    - the confirmation cases R34 lists that these functions can test on their own have tests;
+    - the PR names the R34 cases left and the step that tests them.
 - [ ] 1.7 Safe writer (R31). First decide the questions "Before 1.7" in `docs/design.md`.
   - `create_new`, the next free name on a race, removal of partial files.
   - The two-step replace of cache files and the manifest: a temporary file, then a rename.
   - Writing stays inside the folder (`..`, symbolic links); free-space check; re-check of
     originals.
   - The folder snapshot test helper (R34) is introduced here and used from now on.
+  - Done when:
+    - the answers "Before 1.7" are in `docs/design.md`;
+    - each bullet above has a test;
+    - an existing file is never overwritten, also in a race;
+    - no write leaves the folder through `..` or a symbolic link;
+    - a symbolic link or another non-regular file at a cache or manifest name is refused;
+    - a partly written file is removed only if the tool created it;
+    - when the folder changed after the plan, the plan is rebuilt and confirmed again;
+    - Ctrl+C finishes the current file and stops; the report records it from step 2.3 on;
+    - when the same content is already at the name, nothing is written, not even a `(1)` copy
+      (R17);
+    - a document is written only from a `ConfirmedPlan`; write functions take no `Original`;
+    - the snapshot helper exists and has its own tests;
+    - the writing, cache and manifest cases R34 lists that the writer can test on its own have
+      tests;
+    - the PR names the R34 cases left and the step that tests them.
 
 ## Phase 2: how do we open envelopes end to end?
 
@@ -274,7 +365,9 @@ inside a PDF.
   verification yet); base64 envelopes; nested layers (R3, R4, R7).
 - [ ] 2.3 End-to-end slice: `check` and `extract` on simple fixtures through the real flow.
   - Minimal console output with `--plain` and `--no-color` (R35); minimal JSON (R15).
-  - Written documents recorded in the report with SHA-256, and `undo` (R33).
+  - Written documents recorded in the report with SHA-256, and `undo` (R33). An extraction
+    stopped with Ctrl+C still writes its report with the documents written so far, and `undo`
+    removes them (R31).
   - The first end-to-end tests in `tests/*.rs` use `assert_cmd` and `predicates`, declared in
     `Cargo.toml` since 0.1 (audit 0001, F12).
 - [ ] 2.4 Signatures inside a signed PDF are found and counted (R50). Until 4.1 and 4.2 exist,
@@ -325,7 +418,8 @@ A console summary, an accessible HTML report, JSON and a translated command line
 - [ ] 4.1 Console summary, colours with contrast, exit codes (R13, R35), with the line on PDF
   signatures not verified (R50).
 - [ ] 4.2 Accessible HTML report, WCAG 2.2 AA (R14, R36), with the PDF signatures not verified
-  (R50), checker in CI (R39). First decide the questions "Before 4.2" in `docs/design.md`.
+  (R50), checker in CI (R39). It is written in the interface language, or in the one of
+  `--report-lang` (R27). First decide the questions "Before 4.2" in `docs/design.md`.
 - [ ] 4.3 Full `--json` (R15), with the PDF signatures not verified (R50); parallel processing
   with a stable output order (R23).
 - [ ] 4.4 Command line and translated help, interactive end of run (R19, R20, R37). First decide

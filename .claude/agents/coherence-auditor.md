@@ -32,7 +32,11 @@ report in `docs/audits/` (if any) and `git log` since that report.
 3. Requirements against tests against code. For every requirement or roadmap step marked done,
    tests exist, are not ignored, actually check the requirement, and pass. For every module and
    public function, name the requirement it serves. Code or options with no requirement are
-   scope drift. Requirements claimed done with no code are false claims.
+   scope drift. Requirements claimed done with no code are false claims. From step 0.6 on,
+   a step marked `[x]` needs evidence for every item of its "Done when" list: a test, a commit
+   or a file. A phase starts with the first PR that works on one of its steps (its branch is
+   `step/<step>-...`, `CLAUDE.md`). In a phase that has started, a step not yet done (`[ ]`)
+   with no list is a finding.
 4. Every concrete reference exists. Docs, comments, commit messages and agent prompts name
    files, functions, types, modules, command-line options, crate names and versions (in
    `Cargo.toml` and `Cargo.lock`), scripts, hook behaviour, standards and laws. Verify each one.
