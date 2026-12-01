@@ -10,7 +10,17 @@ set -u
 
 src=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d) || exit 2
-trap 'rm -rf "$work"' EXIT
+# bash 3.2, the sh of macOS, ends a script with exit status 0 when set -u stops it inside $(( )).
+# So the exit trap fails a run that did not reach its end: reached_end is set on the line before
+# the last one.
+reached_end=no
+on_exit() {
+    rc=$?
+    rm -rf "$work"
+    if [ "$reached_end" != yes ]; then echo "FAIL: the run stopped before its end" >&2; exit 2; fi
+    exit "$rc"
+}
+trap on_exit EXIT
 # Isolation: hooks run with GIT_INDEX_FILE and other GIT_* variables pointing at the real
 # repository; the throw-away repositories below must never see them.
 for v in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
@@ -1466,11 +1476,69 @@ expect_reason "merge-ready: a red check stops the wait even while another runs" 
 
 # skip itself, on every system: it adds the checks of its block, counts one call and closes
 # one block. A wrong count would otherwise print a wrong number of skipped checks unnoticed.
-( skipped=4; skip_calls=1; blocks_open=1; block_checks=3; failed=0; skip "self-test" 2>/dev/null
-  [ "$skipped" -eq 7 ] && [ "$skip_calls" -eq 2 ] && [ "$blocks_open" -eq 0 ] && [ "$failed" -eq 0 ] )
-expect "skip adds the checks of its block, one call, one block closed" 0 $?
-( block_checks=0; blocks_open=1; failed=0; skip "self-test" 2>/dev/null; [ "$failed" -eq 1 ] )
-expect "skip of a block with no checks fails" 0 $?
+# The self-tests below print what they check as their last command. On macOS, sh is bash 3.2.
+# It ends a subshell with status 0 when set -u stops it inside $(( )). A subshell that stops early
+# prints nothing, so it is never read as a pass.
+got=$( skipped=4; skip_calls=1; blocks_open=1; block_checks=3; failed=0
+       skip "self-test" 2>/dev/null
+       echo "$skipped $skip_calls $blocks_open $failed" )
+[ "$got" = "7 2 0 0" ]; expect "skip adds the checks of its block, one call, one block closed" 0 $?
+got=$( block_checks=0; blocks_open=1; failed=0; skip "self-test" 2>/dev/null; echo "$failed" )
+[ "$got" = 1 ]; expect "skip of a block with no checks fails" 0 $?
+# The counts are added to, not set: the same from other starting values.
+got=$( skipped=0; skip_calls=2; blocks_open=3; block_checks=1; failed=0
+       skip "self-test" 2>/dev/null
+       echo "$skipped $skip_calls $blocks_open" )
+[ "$got" = "1 3 2" ]; expect "skip closes one block of three, a third call" 0 $?
+got=$( skip_calls=0; blocks_open=0; block_checks=1; failed=0; skip "self-test" 2>/dev/null
+       echo "$blocks_open" )
+[ "$got" = -1 ]; expect "skip with no block open leaves -1" 0 $?
+# block_close closes one block, whatever the count.
+got=$( blocks_open=3; block_close; echo "$blocks_open"
+       blocks_open=0; block_close; echo "$blocks_open" )
+[ "$got" = "$(printf '2\n-1')" ]; expect "block_close closes one block" 0 $?
+# This records the assumption about the shell that the self-tests above rely on.
+[ "$( f() { exit 0; }; f; echo 0 )" != 0 ]
+expect "self-tests: the shell prints nothing from a subshell that stops early" 0 $?
+# block_begin and block_end, on every system. A block opened and ended leaves the open count as
+# it was.
+# block_end fails a block that ran another number of checks than it states, and a failed check
+# counts as run. Before these tests, removing its count check left every run green (audit 0014,
+# F1).
+# block_case <stated> <passed in the block> <failed in the block> <earlier passed> <earlier failed>
+#            <blocks open before>: prints the failures added and the change of the open count
+block_case() {
+    ( passed=$4; failed=$5; blocks_open=$6; block_begin "$1"
+      [ "$blocks_open" -eq $(($6 + 1)) ] || echo "block_begin: $6 open became $blocks_open" >&2
+      passed=$((passed + $2)); failed=$((failed + $3)); block_end 2>/dev/null
+      echo "$((failed - $3 - $5)) $((blocks_open - $6))" )
+}
+[ "$(block_case 3 3 0 0 0 0)" = "0 0" ]; expect "block_end: the stated number of checks passes" 0 $?
+[ "$(block_case 3 2 0 0 0 0)" = "1 0" ]; expect "block_end: fewer checks than stated fail" 0 $?
+[ "$(block_case 3 4 0 0 0 0)" = "1 0" ]; expect "block_end: more checks than stated fail" 0 $?
+[ "$(block_case 2 1 1 5 3 0)" = "0 0" ]; expect "block_end: a failed check counts as run" 0 $?
+[ "$(block_case 3 3 0 0 0 1)" = "0 0" ]
+expect "block_end: a block inside another leaves one open" 0 $?
+[ "$(block_case 3 3 0 0 0 -1)" = "0 0" ]; expect "block_end: with no block open, -1 is left" 0 $?
+[ "$( blocks_open=1; block_begin 2; echo "$blocks_open" )" = 2 ]
+expect "block_begin: a block opened inside another makes two" 0 $?
+# The same over a grid, against an expectation written another way; the cases are counted.
+grid_bad=0; grid_n=0
+for bs in 0 1 2 3; do for bp in 0 1 2 3 4; do for bf in 0 1; do for be in 0 5; do for bk in 0 3; do
+for bo in -1 0 2; do
+    grid_n=$((grid_n + 1))
+    if [ "$((bp + bf))" = "$bs" ]; then want="0 0"; else want="1 0"; fi
+    got=$(block_case "$bs" "$bp" "$bf" "$be" "$bk" "$bo" 2>"$work/block.err")
+    if [ "$got" != "$want" ] || [ -s "$work/block.err" ]; then
+        grid_bad=$((grid_bad + 1))
+        echo "block_end grid: stated=$bs passed=$bp failed=$bf earlier=$be/$bk/$bo gives $got" >&2
+    fi
+done; done; done; done; done; done
+[ "$grid_bad" -eq 0 ] && [ "$grid_n" -eq 480 ]; expect "block_end: 480 cases of the grid" 0 $?
+# The FAIL message names both counts.
+( passed=0; failed=0; blocks_open=0; block_begin 3; passed=2; block_end 2>"$work/block.err" )
+printf '%s\n' 'FAIL: skip count: the block says 3 checks, it ran 2' | cmp -s - "$work/block.err"
+expect "block_end: the FAIL message names the counts" 0 $?
 # The summary guards, on every system: each one fails the run on its own fault, so removing
 # one is noticed even when nothing was skipped.
 guard_case() { # guard_case <skip calls> <skipped> <open blocks> <OS|unset>: prints the new failures
@@ -1490,16 +1558,18 @@ guard_case() { # guard_case <skip calls> <skipped> <open blocks> <OS|unset>: pri
 [ "$(guard_case 1 2 1 '')" = 2 ]; expect "guards: a skip and an open block both count" 0 $?
 [ "$(guard_case 0 0 0 '')" = 0 ]; expect "guards: nothing skipped, no block open passes" 0 $?
 # The same over a grid of values, against an expectation written another way. Each case starts
-# from 0 or 3 earlier failures, and the FAIL messages are counted: one per failure added.
+# from 0 or 3 earlier failures, and the FAIL messages are counted: one per failure added. The
+# cases are counted too.
 guard_want() { # guard_want <calls> <skipped> <open> <OS|unset> <earlier failures>
     want=$5
     case "$1,$2" in 0,0) ;; *) case "$4" in Windows_NT) ;; *) want=$((want + 1)) ;; esac ;; esac
     case "$3" in 0) ;; *) want=$((want + 1)) ;; esac
     echo "$want $((want - $5))"
 }
-grid_bad=0
+grid_bad=0; grid_n=0
 for gc in 0 1 2; do for gk in 0 1 2; do for go in -2 -1 0 1 2; do
 for gs in unset '' Linux Windows Windows_NT; do for gf in 0 3; do
+    grid_n=$((grid_n + 1))
     got=$( skip_calls=$gc; skipped=$gk; blocks_open=$go; failed=$gf
            if [ "$gs" = unset ]; then unset OS; else OS=$gs; fi
            summary_guards 2>"$work/guards.err"
@@ -1509,12 +1579,47 @@ for gs in unset '' Linux Windows Windows_NT; do for gf in 0 3; do
         echo "guards grid: calls=$gc skipped=$gk open=$go OS=$gs earlier=$gf gives $got" >&2
     fi
 done; done; done; done; done
-[ "$grid_bad" -eq 0 ]; expect "guards: 450 cases of the grid" 0 $?
+[ "$grid_bad" -eq 0 ] && [ "$grid_n" -eq 450 ]; expect "guards: 450 cases of the grid" 0 $?
 # The FAIL messages name the counts.
 ( skip_calls=1; skipped=2; blocks_open=3; unset OS; failed=0; summary_guards 2>"$work/guards.err" )
 printf '%s\n' 'FAIL: 1 blocks (2 checks) skipped outside Windows' \
     'FAIL: 3 blocks ended in neither block_end nor skip' | cmp -s - "$work/guards.err"
 expect "guards: the FAIL messages name the counts" 0 $?
+# A run that stops before its end fails, in each of the three script tests. On macOS, sh is bash
+# 3.2. It ends a script with exit status 0 when set -u stops it inside $(( )). The exit trap of
+# each suite turns that into exit 2. Each suite's own lines run here in a small script: its
+# reached_end=no, its on_exit and its trap line, then a body that stops early or reaches the end.
+exit_case() { # exit_case <suite> <body>: prints the exit status
+    { echo 'set -u'; echo 'work=$(mktemp -d) || exit 9'
+      grep -x 'reached_end=no' "$src/$1"
+      awk '/^on_exit\(\) \{$/ { on = 1 } on { print } on && /^\}$/ { on = 0 }' "$src/$1"
+      grep '^trap ' "$src/$1"; printf '%s\n' "$2"; } > "$work/exit_case.sh"
+    sh "$work/exit_case.sh" 2>/dev/null; echo $?
+}
+grid_bad=0; grid_n=0
+for es in test-scripts.sh test-cleanup.sh test-hooks.sh; do
+    for eb in 'exit 0' 'exit 1' 'failed=0; reached_end=yes; [ "$failed" -eq 0 ]' \
+              'failed=1; reached_end=yes; [ "$failed" -eq 0 ]'; do
+        grid_n=$((grid_n + 1))
+        case "$eb" in exit*) want=2 ;; failed=0*) want=0 ;; *) want=1 ;; esac
+        got=$(exit_case "$es" "$eb")
+        if [ "$got" != "$want" ]; then
+            grid_bad=$((grid_bad + 1)); echo "exit grid: $es, body '$eb' gives $got" >&2
+        fi
+    done
+done
+[ "$grid_bad" -eq 0 ] && [ "$grid_n" -eq 12 ]
+expect "exit trap: 12 cases, a stop before the end fails" 0 $?
+# Each suite sets reached_end=yes once, on the line before its last line, and has one trap,
+# on_exit. A line that starts with a trap after spaces or tabs counts as a trap.
+for es in test-scripts.sh test-cleanup.sh test-hooks.sh; do
+    [ "$(tail -n 2 "$src/$es" | head -n 1)" = reached_end=yes ] &&
+        [ "$(grep -cx 'reached_end=yes' "$src/$es")" = 1 ] &&
+        [ "$(grep -cx 'reached_end=no' "$src/$es")" = 1 ] &&
+        [ "$(grep -c '^[[:space:]]*trap[[:space:]]' "$src/$es")" = 1 ] &&
+        [ "$(grep -c '^trap on_exit EXIT$' "$src/$es")" = 1 ]
+    expect "exit trap: $es reaches reached_end=yes last, one trap" 0 $?
+done
 # The summary runs them: the line before the summary line is the call. A run cannot see its own
 # summary, so this reads the script.
 awk '/^echo "scripts tests:/ { print prev } { prev = $0 }' "$src/test-scripts.sh" |
@@ -1525,4 +1630,5 @@ expect "guards: the summary runs them" 0 $?
 expect "the last line gives the exit status" 0 $?
 summary_guards
 echo "scripts tests: $passed passed, $failed failed, $skipped skipped"
+reached_end=yes
 [ "$failed" -eq 0 ]

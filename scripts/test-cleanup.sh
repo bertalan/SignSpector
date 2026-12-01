@@ -10,7 +10,17 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 src=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d) || exit 2
-trap 'rm -rf "$work"' EXIT
+# bash 3.2, the sh of macOS, ends a script with exit status 0 when set -u stops it inside $(( )).
+# So the exit trap fails a run that did not reach its end: reached_end is set on the line before
+# the last one.
+reached_end=no
+on_exit() {
+    rc=$?
+    rm -rf "$work"
+    if [ "$reached_end" != yes ]; then echo "FAIL: the run stopped before its end" >&2; exit 2; fi
+    exit "$rc"
+}
+trap on_exit EXIT
 # The developer's real gh must never run here: a broken script would act on GitHub. A stub
 # comes first in PATH (not signed in), and gh's own settings are cleared.
 unset GH_REPO GH_HOST GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN
@@ -36,15 +46,18 @@ case $(uname -s) in MINGW*|MSYS*|CYGWIN*) on_windows=1 ;; esac
 # A block that cannot run on Windows:
 #   if off_windows <checks> <reason>; then ...; end_off_windows; fi
 # On Windows it counts <checks> as skipped. Elsewhere the block runs, and end_off_windows
-# fails if the block did not run exactly <checks> checks: a wrong skip count is noticed.
+# fails if the block did not run exactly <checks> checks: a wrong skip count is noticed. A block
+# is open until end_off_windows; the summary checks that none is left open (blocks_closed).
+blocks_open=0
 off_windows() {
     if [ "$on_windows" -eq 1 ]; then skip "$1" "$2"; return 1; fi
-    block_checks=$1; block_start=$((passed + failed)); return 0
+    blocks_open=$((blocks_open + 1)); block_checks=$1; block_start=$((passed + failed)); return 0
 }
 end_off_windows() {
-    ran=$((passed + failed - block_start))
+    blocks_open=$((blocks_open - 1)); ran=$((passed + failed - block_start))
     [ "$ran" -eq "$block_checks" ] || bad "skip count: the block says $block_checks checks, it ran $ran"
 }
+blocks_closed() { [ "$blocks_open" -eq 0 ]; }
 
 git init -q --bare "$work/remote.git"
 mkdir -p "$work/r/scripts" && cd "$work/r" || exit 2
@@ -325,43 +338,136 @@ check "case test: the cleanup really ran"     '[ $r -eq 0 ] && [ ! -e y.orig ]'
 check "protection ignores letter case"        '[ -f tests/Corpus/x.orig ] && [ -f tests/OUT/r.orig ] && [ -f TARGET/b.orig ]'
 
 # skip itself, on every system: it adds the number of checks it is given.
-( skipped=4; skip 3 "self-test" 2>/dev/null; [ "$skipped" -eq 7 ] ); r=$?
-check "skip adds the checks it is given"      '[ $r -eq 0 ]'
+# The self-tests below print what they check, or their exit status, as their last command. On
+# macOS, sh is bash 3.2. It ends a subshell with status 0 when set -u stops it inside $(( )). A
+# subshell that stops early prints nothing, so it is never read as a pass.
+r=$( skipped=4; skip 3 "self-test" 2>/dev/null; [ "$skipped" -eq 7 ]; echo $? )
+check "skip adds the checks it is given"      '[ "$r" = 0 ]'
+# off_windows and end_off_windows, on every system. On Windows off_windows skips the block and
+# counts its checks; elsewhere the block runs and is open until end_off_windows. end_off_windows
+# fails a block that ran another number of checks than it states, and a failed check counts as
+# run. Before these tests, removing its count check left every run green (audit 0014, F1).
+got=$( on_windows=1; skipped=1; blocks_open=2; off_windows 3 "self-test" 2>/dev/null
+       echo "$? $skipped $blocks_open" )
+check "off_windows on Windows skips the block" '[ "$got" = "1 4 2" ]'
+got=$( on_windows=0; skipped=0; blocks_open=0; off_windows 3 "self-test" 2>/dev/null
+       echo "$? $skipped $blocks_open" )
+check "off_windows elsewhere opens the block" '[ "$got" = "0 0 1" ]'
+got=$( on_windows=0; blocks_open=2; off_windows 3 "self-test" 2>/dev/null; echo "$blocks_open" )
+check "off_windows: a block inside two makes three" '[ "$got" = 3 ]'
+# off_case <stated> <passed in the block> <failed in the block> <earlier passed> <earlier failed>
+#          <blocks open before>: prints the failures added and the change of the open count
+off_case() {
+    ( on_windows=0; passed=$4; failed=$5; blocks_open=$6; off_windows "$1" "self-test"
+      [ "$blocks_open" -eq $(($6 + 1)) ] || echo "off_windows: $6 open became $blocks_open" >&2
+      passed=$((passed + $2)); failed=$((failed + $3)); end_off_windows 2>/dev/null
+      echo "$((failed - $3 - $5)) $((blocks_open - $6))" )
+}
+check "end_off_windows: the stated number passes" '[ "$(off_case 3 3 0 0 0 0)" = "0 0" ]'
+check "end_off_windows: fewer checks fail"    '[ "$(off_case 3 2 0 0 0 0)" = "1 0" ]'
+check "end_off_windows: more checks fail"     '[ "$(off_case 3 4 0 0 0 0)" = "1 0" ]'
+check "end_off_windows: a failed check counts" '[ "$(off_case 2 1 1 5 3 0)" = "0 0" ]'
+check "end_off_windows: inside a block, it stays open" '[ "$(off_case 3 3 0 0 0 1)" = "0 0" ]'
+check "end_off_windows: with no block open, -1 is left" '[ "$(off_case 3 3 0 0 0 -1)" = "0 0" ]'
+# This records the assumption about the shell that the self-tests rely on.
+r=$( f() { exit 0; }; f; echo 0 )
+check "self-tests: the shell prints nothing from a subshell that stops early" '[ "$r" != 0 ]'
+# The same over a grid, against an expectation written another way; the cases are counted.
+grid_bad=0; grid_n=0
+for bs in 0 1 2 3; do for bp in 0 1 2 3 4; do for bf in 0 1; do for be in 0 5; do for bk in 0 3; do
+for bo in -1 0 2; do
+    grid_n=$((grid_n + 1))
+    if [ "$((bp + bf))" = "$bs" ]; then want="0 0"; else want="1 0"; fi
+    got=$(off_case "$bs" "$bp" "$bf" "$be" "$bk" "$bo" 2>"$work/off.err")
+    if [ "$got" != "$want" ] || [ -s "$work/off.err" ]; then
+        grid_bad=$((grid_bad + 1))
+        echo "end_off_windows grid: stated=$bs ran=$bp+$bf earlier=$be/$bk/$bo gives $got" >&2
+    fi
+done; done; done; done; done; done
+check "end_off_windows: 480 cases of the grid" '[ $grid_bad -eq 0 ] && [ $grid_n -eq 480 ]'
+# The FAIL message names both counts.
+( on_windows=0; passed=0; failed=0; off_windows 3 "self-test"; passed=2
+  end_off_windows 2>"$work/off.err" )
+printf '%s\n' 'FAIL: skip count: the block says 3 checks, it ran 2' | cmp -s - "$work/off.err"; r=$?
+check "end_off_windows: the FAIL message names the counts" '[ "$r" = 0 ]'
+# blocks_closed, on every system: a block left open, or closed twice, fails the run.
+r=$( blocks_open=0; blocks_closed; echo $? )
+check "blocks: none open passes"              '[ "$r" = 0 ]'
+r=$( blocks_open=1; blocks_closed; echo $? )
+check "blocks: a block left open fails"       '[ "$r" = 1 ]'
+r=$( blocks_open=-1; blocks_closed; echo $? )
+check "blocks: a block closed twice fails"    '[ "$r" = 1 ]'
+grid_bad=0; grid_n=0
+for go in -2 -1 0 1 2; do
+    grid_n=$((grid_n + 1))
+    r=$( blocks_open=$go; blocks_closed; echo $? )
+    case "$go" in 0) want=0 ;; *) want=1 ;; esac
+    if [ "$r" != "$want" ]; then
+        grid_bad=$((grid_bad + 1)); echo "blocks grid: open=$go gives $r" >&2
+    fi
+done
+check "blocks: 5 cases of the grid"           '[ $grid_bad -eq 0 ] && [ $grid_n -eq 5 ]'
 
 # The guard of the summary, on every system: it fails a skip outside Windows and passes one on
 # Windows. On macOS and Linux OS is not set at all.
-( unset OS; skipped=1; skips_allowed ); r=$?
-check "guard: a skip with OS unset fails"     '[ $r -eq 1 ]'
-( OS=; skipped=1; skips_allowed ); r=$?
-check "guard: a skip outside Windows fails"   '[ $r -eq 1 ]'
-( OS=; skipped=5; skips_allowed ); r=$?
-check "guard: five skips outside Windows fail" '[ $r -eq 1 ]'
-( OS=Linux; skipped=1; skips_allowed ); r=$?
-check "guard: a skip on another system fails" '[ $r -eq 1 ]'
-( OS=Windows_NT; skipped=1; skips_allowed ); r=$?
-check "guard: a skip on Windows passes"       '[ $r -eq 0 ]'
-( OS=; skipped=0; skips_allowed ); r=$?
-check "guard: no skip passes"                 '[ $r -eq 0 ]'
-# The same over a grid of values, against an expectation written another way.
-grid_bad=0
+r=$( unset OS; skipped=1; skips_allowed; echo $? )
+check "guard: a skip with OS unset fails"     '[ "$r" = 1 ]'
+r=$( OS=; skipped=1; skips_allowed; echo $? )
+check "guard: a skip outside Windows fails"   '[ "$r" = 1 ]'
+r=$( OS=; skipped=5; skips_allowed; echo $? )
+check "guard: five skips outside Windows fail" '[ "$r" = 1 ]'
+r=$( OS=Linux; skipped=1; skips_allowed; echo $? )
+check "guard: a skip on another system fails" '[ "$r" = 1 ]'
+r=$( OS=Windows_NT; skipped=1; skips_allowed; echo $? )
+check "guard: a skip on Windows passes"       '[ "$r" = 0 ]'
+r=$( OS=; skipped=0; skips_allowed; echo $? )
+check "guard: no skip passes"                 '[ "$r" = 0 ]'
+# The same over a grid of values, against an expectation written another way; the cases are
+# counted.
+grid_bad=0; grid_n=0
 for gk in 0 1 2 5; do for gs in unset '' Linux Windows Windows_NT; do
-    ( skipped=$gk; if [ "$gs" = unset ]; then unset OS; else OS=$gs; fi; skips_allowed ); r=$?
+    grid_n=$((grid_n + 1))
+    r=$( skipped=$gk; if [ "$gs" = unset ]; then unset OS; else OS=$gs; fi
+         skips_allowed; echo $? )
     case "$gk,$gs" in 0,*|*,Windows_NT) want=0 ;; *) want=1 ;; esac
-    if [ "$r" -ne "$want" ]; then
+    if [ "$r" != "$want" ]; then
         grid_bad=$((grid_bad + 1)); echo "guard grid: skipped=$gk OS=$gs gives $r" >&2
     fi
 done; done
-check "guard: 20 cases of the grid"           '[ $grid_bad -eq 0 ]'
-# The summary runs it: the last check before the summary line is the guard. A run cannot see
-# its own summary, so this reads the script.
-last=$(awk '/^echo "cleanup tests:/ { print last } NF { last = $0 }' "$src/test-cleanup.sh")
-want="check \"no skipped checks outside Windows\"     'skips_allowed'"
-check "guard: the summary runs it"            '[ "$last" = "$want" ]'
+check "guard: 20 cases of the grid"           '[ $grid_bad -eq 0 ] && [ $grid_n -eq 20 ]'
+# The exit trap of test-scripts.sh, which checks the traps of all three script tests. A run
+# cannot check its own trap: if that trap kept status 0, its run would exit 0 even with a FAIL.
+# So this suite checks it too, with the lines of test-scripts.sh, as test-scripts.sh does.
+grid_bad=0; grid_n=0
+for eb in 'exit 0' 'exit 1' 'failed=0; reached_end=yes; [ "$failed" -eq 0 ]' \
+          'failed=1; reached_end=yes; [ "$failed" -eq 0 ]'; do
+    grid_n=$((grid_n + 1))
+    case "$eb" in exit*) want=2 ;; failed=0*) want=0 ;; *) want=1 ;; esac
+    { echo 'set -u'; echo 'work=$(mktemp -d) || exit 9'
+      grep -x 'reached_end=no' "$src/test-scripts.sh"
+      awk '/^on_exit\(\) \{$/ { on = 1 } on { print } on && /^\}$/ { on = 0 }' \
+          "$src/test-scripts.sh"
+      grep '^trap ' "$src/test-scripts.sh"; printf '%s\n' "$eb"; } > "$work/exit_case.sh"
+    r=$(sh "$work/exit_case.sh" 2>/dev/null; echo $?)
+    if [ "$r" != "$want" ]; then
+        grid_bad=$((grid_bad + 1)); echo "exit grid: body '$eb' gives $r" >&2
+    fi
+done
+check "exit trap of test-scripts.sh: 4 cases"  '[ $grid_bad -eq 0 ] && [ $grid_n -eq 4 ]'
+# The summary runs them: the last two checks before the summary line are the guards. A run
+# cannot see its own summary, so this reads the script.
+last=$(awk '/^echo "cleanup tests:/ { print before; print last } NF { before = last; last = $0 }' \
+    "$src/test-cleanup.sh")
+want="check \"every block ended in end_off_windows\" 'blocks_closed'
+check \"no skipped checks outside Windows\"     'skips_allowed'"
+check "guard: the summary runs them"          '[ "$last" = "$want" ]'
 # The last line turns failures into the exit status, which the hooks and CI read.
 end=$(tail -n 1 "$src/test-cleanup.sh")
 check "the last line gives the exit status"   '[ "$end" = "[ \"\$failed\" -eq 0 ]" ]'
 
+check "every block ended in end_off_windows" 'blocks_closed'
 check "no skipped checks outside Windows"     'skips_allowed'
 
 echo "cleanup tests: $passed passed, $failed failed, $skipped skipped"
+reached_end=yes
 [ "$failed" -eq 0 ]

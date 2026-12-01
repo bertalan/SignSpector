@@ -170,16 +170,29 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
     and Linux only. `test-scripts.sh` counts the skipped checks and prints the number, as
     `test-cleanup.sh` does. Each block states its number of checks once. A block that runs a
     different number fails the run, and so does any skip outside Windows (owner's decision,
-    2026-11-27, audit 0012, F1). A self-test of `skip`, run on every system, checks that it adds the
-    checks of its block; `test-cleanup.sh` has the same self-test. The end-of-run checks have tests
-    of their own: `summary_guards` in `test-scripts.sh` and `skips_allowed` in `test-cleanup.sh`.
-    They run on every system, over a grid of counts and `OS` values, against an expectation written
-    another way. A named test checks the counts in the FAIL messages. Each script also reads itself,
-    to check that its summary runs them and that its last line gives the exit status. Before,
-    removing any of the three checks left every run green on macOS and Linux. Known limit: the
-    checks that read a script look at single lines, the last one before the summary line and the
-    last line of the file. What runs before them is not noticed: for example a function defined
-    again, a condition put before the call, or the counters reset to zero.
+    2026-11-27, audit 0012, F1). Self-tests run on every system. A self-test of `skip` checks that
+    it adds the checks of its block. Self-tests of `block_end` check that it fails a block that runs
+    more or fewer checks than it states. `test-cleanup.sh` has the same self-tests, for `skip`,
+    `off_windows` and `end_off_windows`. Until the commit that closes audit 0014, F1, removing the
+    count check left every run green. That commit also makes `test-cleanup.sh` count the blocks left
+    open, as `test-scripts.sh` does. `blocks_closed` then fails the run if a block is left open. The
+    end-of-run checks have tests of their own: `summary_guards` in `test-scripts.sh`, and
+    `skips_allowed` and `blocks_closed` in `test-cleanup.sh`. They run on every system, over a grid
+    of counts, and of `OS` values where the check reads `OS`. Each grid checks against an
+    expectation written another way. Each grid counts its cases, so a loop that runs none fails. A
+    named test checks the counts in the FAIL messages. Each script also reads itself, to check that
+    its summary runs them and that its last line gives the exit status. Before df73163, removing any
+    of the three checks that existed then left every run green on macOS and Linux. Known limit: the
+    checks that read a script look at single lines. They read the lines just before the summary
+    line, and the last line of the file. What runs before them is not noticed: for example a
+    function defined again, a condition put before the call, or the counters reset to zero. A run
+    that stops before its end fails. On macOS, `sh` is bash 3.2. It ends a script with exit status 0
+    when `set -u` stops it inside `$(( ))`. So the exit trap of each script test, `on_exit`, turns a
+    stop before the line `reached_end=yes` into exit 2. `test-scripts.sh` runs the trap of each
+    suite in a small script, and checks that each suite has that one trap. A run cannot check its
+    own trap, so `test-cleanup.sh` checks the trap of `test-scripts.sh` too. The self-tests print
+    what they check as their last command, so a subshell that stops early is never read as a pass.
+    Known limit: a second trap set after another command on the same line is not noticed.
   - "Done when" for every step not yet done of a phase that has started: a list of checks that
     prove the step is done. The PR description maps each item to its evidence: a test, a commit
     or a file. The reviewer and the auditor check that list. Steps 0.3, 0.6 and 1.1 to 1.7 get
@@ -220,6 +233,17 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       any other work stays uncommitted, with a state comment on the PR (F1);
     - owner's decisions on requirements taken while a step is open go into that step's branch
       (F3).
+  - Two decisions of the owner on audit 0014, on 2026-12-01:
+    - a round that is APPROVED but holds a point that never moves is not a minor round; it is
+      treated as a CHANGES NEEDED round. `CLAUDE.md` says so (F3);
+    - `scripts/cleanup.sh` will also remove the ignored `.DS_Store` files outside the protected
+      folders, test first, in the next commit of this PR. Until then `CLAUDE.md` claims more than
+      the script does (F4).
+  - Found in the review of the commit that closes audit 0014, F1. Three rule scripts use `set -u`
+    and `$(( ))`: `check-public.sh`, `audit-status.sh` and `merge-ready.sh`. On macOS, a stop
+    inside `$(( ))` can end them with exit status 0. For `check-public.sh`, exit 0 means "nothing
+    found". The next commit of this PR makes each of them fail such a stop, test first.
+    `cleanup.sh` uses `set -u` but has no `$(( ))` today.
   - Questions for the owner, from audit 0012 and from one review. The owner answered them on
     2026-11-27:
     - F1: the linked-root and corpus-link tests stay skipped on Windows, and `test-scripts.sh`
@@ -243,7 +267,13 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
     - steps 0.3, 0.6 and 1.1 to 1.7 have their lists;
     - the findings of audits 0012 and 0013 are closed: 2a245c9, bbb6797, b773d1b, 3219a83;
     - the end-of-run checks against a skip outside Windows (both script tests) and against a
-      block left open (`scripts/test-scripts.sh`) have tests, with their breakages.
+      block left open (`scripts/test-scripts.sh`) have tests, with their breakages: df73163;
+    - the count check of each block has tests in both script tests, and `blocks_closed` checks
+      that no block of `scripts/test-cleanup.sh` is left open. The PR description quotes the
+      breakages of both;
+    - the three script tests fail a run that stops before its end, with their breakages;
+    - the rule scripts that use `set -u` and `$(( ))` fail a stop inside it too, test first;
+    - the findings of audit 0014 are closed.
 
 ## Phase 1: how do we write files safely, before any cryptography?
 
@@ -265,7 +295,9 @@ With pure functions for names and confirmation, and a writer that never overwrit
     - an empty result, which gives the fallback name.
   - Property tests (`proptest`): the output is always valid on all three systems, and idempotent
     (`portable(portable(x)) == portable(x)`).
+  - First decide the questions "Before 1.1" in `docs/design.md`.
   - Done when:
+    - the owner's answers to "Before 1.1" are in `docs/design.md`;
     - each rule above has a unit test, seen red first;
     - leading spaces and unpaired surrogates have a test too (R32);
     - `changed` is true exactly when the name differs from the input (R32);
@@ -290,8 +322,9 @@ With pure functions for names and confirmation, and a writer that never overwrit
     - an envelope name with a forbidden character gives a portable output name (1.1);
     - a name left with no extension (`x.p7m` gives `x`) has a test: it gets no extension until
       content sniffing (R18, step 3.8);
-    - a name whose stem is empty after stripping (`.pdf.p7m` gives `.pdf`) gets a portable name
-      (1.1);
+    - a name whose stem is empty after stripping (`.pdf.p7m`) has a test. The output does not
+      start with `.` (R32). The test states the exact name that `portable_name` (1.1) gives, as
+      "Before 1.1" in `docs/design.md` decides;
     - `.m7m` names have a test too (R1a);
     - the PR names the R34 cases left and the step that tests them.
 - [ ] 1.4 i18n skeleton (R27): pick the mechanism (Fluent or `rust-i18n`, decided with the

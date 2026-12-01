@@ -13,7 +13,17 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d) || exit 2
-trap 'rm -rf "$work"' EXIT
+# bash 3.2, the sh of macOS, ends a script with exit status 0 when set -u stops it inside $(( )).
+# So the exit trap fails a run that did not reach its end: reached_end is set on the line before
+# the last one.
+reached_end=no
+on_exit() {
+    rc=$?
+    rm -rf "$work"
+    if [ "$reached_end" != yes ]; then echo "FAIL: the run stopped before its end" >&2; exit 2; fi
+    exit "$rc"
+}
+trap on_exit EXIT
 
 passed=0
 failed=0
@@ -228,4 +238,5 @@ GIT_EDITOR=true hook_commit -v -e -m "Remove a path" >/dev/null 2>&1
 expect "git commit -v with a leak in the diff allowed" 0 $?
 
 echo "hooks tests: $passed passed, $failed failed"
+reached_end=yes
 [ "$failed" -eq 0 ]

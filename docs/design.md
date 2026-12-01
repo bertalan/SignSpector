@@ -611,6 +611,12 @@ requirements taken after that date are listed in the same step, each with its da
 question below is answered before the roadmap step named in its heading; that step points back
 here.
 
+### Before 1.1 (portable names)
+- R32 neutralises a leading `-` or `.`, but does not say how. Is the character removed, or is a
+  prefix such as `_` added?
+- A name whose stem is empty after stripping, such as `.pdf` from `.pdf.p7m`: does it keep `.pdf`
+  as its extension? And a name such as `.gitignore`?
+
 ### Before 1.4 (translations)
 - Translation mechanism (for example Fluent `.ftl` files embedded in the executable, or
   `rust-i18n`), OS language detection (`sys-locale`), how dates and numbers are formatted per

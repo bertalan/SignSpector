@@ -55,16 +55,19 @@ the CI workflow. There is no exception for "infrastructure".
      pushed alone. It goes with the commit that closes its findings. When no finding needs a
      commit, it goes with the next reviewed commit. So the head of a PR always has a verdict
      (owner's decision, 2026-11-27).
-   - Minor rounds have a limit. A round that is APPROVED with only minor points is a minor
-     round. The count is of the minor rounds before one commit. A CHANGES NEEDED round in
+   - Minor rounds have a limit. A minor round is an APPROVED round with minor points that can
+     all move. A round APPROVED with a point that never moves (see below) is treated as a
+     CHANGES NEEDED round (owner's decision, 2026-12-01, audit 0014, F3). Its verdict comment
+     then starts as one, with `CHANGES NEEDED.`, so that `scripts/merge-ready.sh` never reads it
+     as approved. The count is of the minor rounds before one commit. A CHANGES NEEDED round in
      between does not restart it; the next commit starts a new count. After the third minor
      round, the minor points left move on. Those of the third round move too. No new round runs
-     for them. They move to the next commit of the same PR when the author plans more commits
-     in it (owner's decision, 2026-11-24). Otherwise they move to the first commit of the next
-     PR. A session that must end moves them earlier (see below). The verdict comment of that
-     round lists them as moved. The commit they move to fixes them or writes them into the
-     roadmap step that will fix them. For a point on the message of a pushed commit, that
-     commit carries the note.
+     for them. They move to the next commit of the same PR when the author plans more commits in
+     it (owner's decision, 2026-11-24). Otherwise they move to the first commit of the next PR.
+     A session that must end moves them earlier (see below). The verdict comment of that round
+     lists them as moved. The commit they move to fixes them or writes them into the roadmap
+     step that will fix them. For a point on the message of a pushed commit, that commit carries
+     the note.
    - Some points never move: bugs, missing tests, and points on personal data, or on
      confirmation or writing files (R28–R34). They are fixed and reviewed before the commit. A
      test is missing when a rule of the code can be broken on a copy with every test still
