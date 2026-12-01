@@ -192,7 +192,9 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
     suite in a small script, and checks that each suite has that one trap. A run cannot check its
     own trap, so `test-cleanup.sh` checks the trap of `test-scripts.sh` too. The self-tests print
     what they check as their last command, so a subshell that stops early is never read as a pass.
-    Known limit: a second trap set after another command on the same line is not noticed.
+    The trap also removes the temporary folder, which those small scripts check. Known limit: these
+    checks read exact lines. Another spelling of `reached_end=yes`, or a trap set after another
+    command on one line, is not noticed.
   - "Done when" for every step not yet done of a phase that has started: a list of checks that
     prove the step is done. The PR description maps each item to its evidence: a test, a commit
     or a file. The reviewer and the auditor check that list. Steps 0.3, 0.6 and 1.1 to 1.7 get
@@ -236,14 +238,19 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
   - Two decisions of the owner on audit 0014, on 2026-12-01:
     - a round that is APPROVED but holds a point that never moves is not a minor round; it is
       treated as a CHANGES NEEDED round. `CLAUDE.md` says so (F3);
-    - `scripts/cleanup.sh` will also remove the ignored `.DS_Store` files outside the protected
-      folders, test first, in the next commit of this PR. Until then `CLAUDE.md` claims more than
-      the script does (F4).
-  - Found in the review of the commit that closes audit 0014, F1. Three rule scripts use `set -u`
-    and `$(( ))`: `check-public.sh`, `audit-status.sh` and `merge-ready.sh`. On macOS, a stop
-    inside `$(( ))` can end them with exit status 0. For `check-public.sh`, exit 0 means "nothing
-    found". The next commit of this PR makes each of them fail such a stop, test first.
-    `cleanup.sh` uses `set -u` but has no `$(( ))` today.
+    - `scripts/cleanup.sh` also removes the `.DS_Store` files that git ignores, outside ignored
+      and protected folders, also in untracked ones. A file under an ignored folder stays, even
+      when that folder holds a tracked file. `CLAUDE.md` says so (F4).
+  - The review of the commit that closes audit 0014, F1, found this. Three rule scripts use `set -u`
+    and `$(( ))`: `check-public.sh`, `audit-status.sh` and `merge-ready.sh`. On macOS, an unset name
+    inside `$(( ))` ended them with exit status 0. For `check-public.sh`, exit 0 means "nothing
+    found". Under dash the name read as 0. Now every name inside `$(( ))` is written `${name:?}`,
+    which stops both shells with an error status. A test in `test-scripts.sh` checks it in every
+    file under `scripts/` but the script tests, and in the hooks. Known limits: arithmetic written
+    another way (`let`, `expr`) is not checked; no rule script uses it. The shell in
+    `.github/workflows/ci.yml` is not read; it has no `$(( ))`. A value that is itself a name
+    (`zz=yy`) still ends bash 3.2 with status 0. The values today come from `git rev-list --count`,
+    `date +%s` and a literal 0.
   - Questions for the owner, from audit 0012 and from one review. The owner answered them on
     2026-11-27:
     - F1: the linked-root and corpus-link tests stay skipped on Windows, and `test-scripts.sh`
@@ -268,9 +275,9 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
     - the findings of audits 0012 and 0013 are closed: 2a245c9, bbb6797, b773d1b, 3219a83;
     - the end-of-run checks against a skip outside Windows (both script tests) and against a
       block left open (`scripts/test-scripts.sh`) have tests, with their breakages: df73163;
-    - the count check of each block has tests in both script tests, and `blocks_closed` checks
-      that no block of `scripts/test-cleanup.sh` is left open. The PR description quotes the
-      breakages of both;
+    - the count check of each block has tests in both script tests: ff76c2e;
+    - `blocks_closed` checks that no block of `scripts/test-cleanup.sh` is left open: ff76c2e.
+      The PR description quotes the breakages of both;
     - the three script tests fail a run that stops before its end, with their breakages;
     - the rule scripts that use `set -u` and `$(( ))` fail a stop inside it too, test first;
     - the findings of audit 0014 are closed.

@@ -56,11 +56,11 @@ the CI workflow. There is no exception for "infrastructure".
      commit, it goes with the next reviewed commit. So the head of a PR always has a verdict
      (owner's decision, 2026-11-27).
    - Minor rounds have a limit. A minor round is an APPROVED round with minor points that can
-     all move. A round APPROVED with a point that never moves (see below) is treated as a
-     CHANGES NEEDED round (owner's decision, 2026-12-01, audit 0014, F3). Its verdict comment
-     then starts as one, with `CHANGES NEEDED.`, so that `scripts/merge-ready.sh` never reads it
-     as approved. The count is of the minor rounds before one commit. A CHANGES NEEDED round in
-     between does not restart it; the next commit starts a new count. After the third minor
+     all move. A round APPROVED with a point that never moves (see below) counts as CHANGES
+     NEEDED. The owner decided this on 2026-12-01 (audit 0014, F3). The first line of its
+     verdict comment then holds `CHANGES NEEDED.`, so that `scripts/merge-ready.sh` never reads
+     it as approved. The count is of the minor rounds before one commit. A CHANGES NEEDED round
+     in between does not restart it; the next commit starts a new count. After the third minor
      round, the minor points left move on. Those of the third round move too. No new round runs
      for them. They move to the next commit of the same PR when the author plans more commits in
      it (owner's decision, 2026-11-24). Otherwise they move to the first commit of the next PR.
@@ -169,9 +169,10 @@ do, references point to functions or options that never existed, work is left ha
   Never silently align the doc to the code or the code to the doc.
 - After every audit, remove leftovers. `sh scripts/cleanup.sh` removes the local ones without
   asking and says what it removed: `.DS_Store`, `*.orig`, `*.rej` anywhere outside ignored
-  folders (also inside untracked ones), and local branches already merged into main. `--plan`
-  only lists them. The main session runs the removing form after an audit; agents (auditor,
-  reviewer) run only `sh scripts/cleanup.sh --plan`.
+  folders (also inside untracked ones), and local branches already merged into main. That holds
+  for a `.DS_Store` that git ignores too (owner's decision, 2026-12-01, audit 0014, F4).
+  `--plan` only lists them. The main session runs the removing form after an audit; agents
+  (auditor, reviewer) run only `sh scripts/cleanup.sh --plan`.
   - Worktrees, backups (`*.bak`), editor files and other untracked files are only listed.
   - Agents that work in parallel each get a git worktree under `.claude/worktrees/` (ignored by
     git). They never commit there; the main session takes their changes as a patch. When the

@@ -133,7 +133,7 @@ case "${1:-}" in
             files=$(commit_files "$c") || exit 2
             check_files "$c:" "$files"
             check_meta "$c"
-            n=$((n + 1))
+            n=$((${n:?} + 1))
         done
         files=$(tree_files "$tip") || exit 2
         check_files "$tip:" "$files"

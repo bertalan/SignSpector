@@ -337,6 +337,113 @@ sh scripts/cleanup.sh >/dev/null 2>&1; r=$?
 check "case test: the cleanup really ran"     '[ $r -eq 0 ] && [ ! -e y.orig ]'
 check "protection ignores letter case"        '[ -f tests/Corpus/x.orig ] && [ -f tests/OUT/r.orig ] && [ -f TARGET/b.orig ]'
 
+# Ignored .DS_Store files (owner's decision, 2026-12-01, audit 0014, F4): removed outside ignored
+# and protected folders, also in untracked ones; kept under any ignored or protected folder, also
+# one that holds a tracked file. Fresh repository, where .gitignore names .DS_Store.
+mkdir -p "$work/d" && cd "$work/d" && git init -q -b main && mkdir -p scripts
+cp "$src/cleanup.sh" scripts/
+printf '.DS_Store\n*.DS_Store\n_DS_Store\n/build/\n/sub/cache/\n/starred/*\n*.log\n' > .gitignore
+mkdir -p sub/cache tests/out tests/corpus Target build/x fresh mixed keep starred
+echo t > sub/t; echo t > tests/out/t; echo t > tests/corpus/t; echo t > Target/t; echo t > keep/t
+echo t > build/x/t
+git add -A && git add -f build/x/t && git commit -qm init   # a tracked file in an ignored folder
+for d in . sub sub/cache tests/out tests/corpus Target build build/x fresh mixed starred; do
+    echo junk > "$d/.DS_Store"
+done
+echo mine > fresh/x.log                       # a folder of ignored files only
+echo mine > sub/notes.DS_Store                # ignored, the name ends in .DS_Store
+echo mine > sub/.DS_Store.log                 # ignored, the name starts with .DS_Store
+echo mine > sub/_DS_Store                     # ignored, another first character
+echo mine > mixed/notes.txt                   # an untracked folder with other files
+mkdir "caff$(printf '\303\250')" ./-x           # a name git prints as it is; one like an option
+echo junk > "caff$(printf '\303\250')/.DS_Store"; echo junk > ./-x/.DS_Store
+mkdir keep/.DS_Store && echo mine > keep/.DS_Store/x   # a folder of that name, beside tracked files
+out=$(sh scripts/cleanup.sh --plan 2>&1); r=$?
+check "ignored .DS_Store: --plan lists them"  '[ $r -eq 0 ] &&
+    printf "%s\n" "$out" | grep -qx "would remove junk file: .DS_Store" &&
+    printf "%s\n" "$out" | grep -qx "would remove junk file: sub/.DS_Store"'
+check "ignored .DS_Store: --plan removes none" '[ -f .DS_Store ] && [ -f sub/.DS_Store ]'
+out=$(sh scripts/cleanup.sh 2>&1); r=$?
+check "ignored .DS_Store: removed beside tracked files" '[ $r -eq 0 ] && [ ! -e .DS_Store ] && [ ! -e sub/.DS_Store ]'
+check "ignored .DS_Store: the removal is said" 'printf "%s\n" "$out" | grep -qx "removed junk file: sub/.DS_Store"'
+check "ignored .DS_Store: removed in a folder of ignored files only" '[ ! -e fresh/.DS_Store ] && [ -f fresh/x.log ]'
+check "ignored .DS_Store: removed in an untracked folder" '[ ! -e mixed/.DS_Store ] && [ -f mixed/notes.txt ]'
+check "ignored .DS_Store: removed under a non-ASCII name" '[ ! -e "caff$(printf "\303\250")/.DS_Store" ]'
+check "ignored .DS_Store: removed under a name starting with -" '[ ! -e ./-x/.DS_Store ]'
+check "ignored .DS_Store: kept in an ignored folder" '[ -f build/.DS_Store ]'
+check "ignored .DS_Store: kept in an ignored folder with a tracked file" '[ -f build/x/.DS_Store ]'
+check "ignored .DS_Store: kept in protected folders" '[ -f tests/out/.DS_Store ] &&
+    [ -f tests/corpus/.DS_Store ] && [ -f Target/.DS_Store ]'
+check "ignored .DS_Store: a folder of that name is kept" '[ -f keep/.DS_Store/x ]'
+check "ignored .DS_Store: other ignored names are kept" '[ -f sub/notes.DS_Store ] && [ -f sub/.DS_Store.log ] &&
+    [ -f sub/_DS_Store ]'
+check "ignored .DS_Store: kept in an ignored folder under a tracked one" '[ -f sub/cache/.DS_Store ]'
+check "ignored .DS_Store: kept in a folder whose contents are ignored" '[ -f starred/.DS_Store ]'
+# When git check-ignore fails (not 0, not 1), the file stays, is listed for review, and the run
+# ends with exit 1.
+real_git=$(command -v git)
+mkdir -p "$work/cishim"
+printf '#!/bin/sh\ncase "$1" in check-ignore) exit 128 ;; esac\nexec "%s" "$@"\n' "$real_git" \
+    > "$work/cishim/git"
+chmod +x "$work/cishim/git"
+echo junk > sub/.DS_Store; echo junk > .DS_Store   # the top file needs no check-ignore: removed
+out=$(PATH="$work/cishim:$PATH" sh scripts/cleanup.sh 2>&1); r=$?
+check "ignored .DS_Store: kept when check-ignore fails, exit 1" '[ $r -eq 1 ] && [ -f sub/.DS_Store ] &&
+    [ ! -e .DS_Store ] &&
+    printf "%s\n" "$out" | grep -qx "review (git check-ignore failed, not removed): sub/.DS_Store"'
+echo junk > .DS_Store                         # something to remove too: --plan ends after its list
+r=$(PATH="$work/cishim:$PATH" sh scripts/cleanup.sh --plan >/dev/null 2>&1; echo $?)
+check "ignored .DS_Store: --plan says exit 1 when check-ignore fails" '[ "$r" = 1 ] && [ -f sub/.DS_Store ] &&
+    [ -f .DS_Store ]'
+rm -f sub/.DS_Store .DS_Store
+# When git ls-files fails, nothing it listed is removed: a review line, exit 1. The stand-in fails
+# the listing of ignored files, or of untracked files, after it prints the listing.
+mkdir -p "$work/lsshim"
+cat > "$work/lsshim/git" <<SHIM
+#!/bin/sh
+ls=no; ig=no
+for a in "\$@"; do case "\$a" in ls-files) ls=yes ;; --ignored) ig=yes ;; esac; done
+# It prints the real listing first, so the script must drop what a failed run printed.
+[ "\$ls" = yes ] && [ "\$ig" = "\$LS_FAIL" ] && { "$real_git" "\$@"; exit 128; }
+exec "$real_git" "\$@"
+SHIM
+chmod +x "$work/lsshim/git"
+echo junk > sub/.DS_Store
+out=$(LS_FAIL=yes PATH="$work/lsshim:$PATH" sh scripts/cleanup.sh 2>&1); r=$?
+check "ignored .DS_Store: a failing listing of ignored files, exit 1" '[ $r -eq 1 ] && [ -f sub/.DS_Store ] &&
+    printf "%s\n" "$out" | grep -qx "review (git ls-files failed, ignored files not checked)"'
+echo junk > sub/a.orig
+out=$(LS_FAIL=no PATH="$work/lsshim:$PATH" sh scripts/cleanup.sh 2>&1); r=$?
+check "junk: a failing listing of untracked files, exit 1" '[ $r -eq 1 ] && [ -f sub/a.orig ] &&
+    printf "%s\n" "$out" | grep -qx "review (git ls-files failed, untracked files not checked)"'
+rm -f sub/.DS_Store sub/a.orig
+if off_windows 1 "a colon is not valid in a Windows name"; then
+    # git check-ignore reads a pathspec: a folder name starting with : is asked as ./:x/.
+    printf '/:x/\n' >> .gitignore && mkdir -p :x && echo mine > :x/data && echo junk > :x/.DS_Store
+    sh scripts/cleanup.sh >/dev/null 2>&1
+    check "ignored .DS_Store: kept in an ignored folder named :x" '[ -f :x/.DS_Store ]'
+    end_off_windows
+fi
+if off_windows 1 "names with a double quote cannot exist on Windows"; then
+    # A name git quotes inside a protected folder is not even printed (reports are public).
+    for d in 'tests/corpus/p"q1' 'tests/Out/p"q2' 'Target/p"q3'; do
+        mkdir -p "$d" && echo junk > "$d/.DS_Store"
+    done
+    out=$(sh scripts/cleanup.sh --plan 2>&1; sh scripts/cleanup.sh 2>&1)
+    check "ignored .DS_Store: quoted names in protected folders not printed" '[ -f "Target/p\"q3/.DS_Store" ] &&
+        ! printf "%s\n" "$out" | grep -qF "p\\\"q"'
+    end_off_windows
+fi
+if off_windows 2 "names with a double quote cannot exist on Windows"; then
+    mkdir -p 'q"d' && echo junk > 'q"d/.DS_Store'
+    out=$(sh scripts/cleanup.sh 2>&1)
+    check "ignored .DS_Store: a quoted name is kept, and no removal is said" '[ -f "q\"d/.DS_Store" ] &&
+        ! printf "%s\n" "$out" | grep -q "^removed junk file:.*q"'
+    check "ignored .DS_Store: a quoted name is listed for review" 'printf "%s\n" "$out" |
+        grep -qxF "review (special characters, not removed): \"q\\\"d/.DS_Store\""'
+    end_off_windows
+fi
+
 # skip itself, on every system: it adds the number of checks it is given.
 # The self-tests below print what they check, or their exit status, as their last command. On
 # macOS, sh is bash 3.2. It ends a subshell with status 0 when set -u stops it inside $(( )). A
@@ -443,17 +550,28 @@ for eb in 'exit 0' 'exit 1' 'failed=0; reached_end=yes; [ "$failed" -eq 0 ]' \
           'failed=1; reached_end=yes; [ "$failed" -eq 0 ]'; do
     grid_n=$((grid_n + 1))
     case "$eb" in exit*) want=2 ;; failed=0*) want=0 ;; *) want=1 ;; esac
-    { echo 'set -u'; echo 'work=$(mktemp -d) || exit 9'
+    mkdir -p "$work/ec"
+    { echo 'set -u'; echo "work='$work/ec'"
       grep -x 'reached_end=no' "$src/test-scripts.sh"
       awk '/^on_exit\(\) \{$/ { on = 1 } on { print } on && /^\}$/ { on = 0 }' \
           "$src/test-scripts.sh"
       grep '^trap ' "$src/test-scripts.sh"; printf '%s\n' "$eb"; } > "$work/exit_case.sh"
-    r=$(sh "$work/exit_case.sh" 2>/dev/null; echo $?)
+    r=$(sh "$work/exit_case.sh" 2>/dev/null; r=$?
+        if [ -d "$work/ec" ]; then echo "$r kept"; else echo "$r"; fi)
     if [ "$r" != "$want" ]; then
         grid_bad=$((grid_bad + 1)); echo "exit grid: body '$eb' gives $r" >&2
     fi
 done
 check "exit trap of test-scripts.sh: 4 cases"  '[ $grid_bad -eq 0 ] && [ $grid_n -eq 4 ]'
+# The same self-read checks as test-scripts.sh runs on each suite, here on test-scripts.sh: a
+# second on_exit there would replace the trap of the run that checks it.
+es="$src/test-scripts.sh"
+r=$( [ "$(tail -n 2 "$es" | head -n 1)" = reached_end=yes ] &&
+     [ "$(grep -cx 'reached_end=yes' "$es")" = 1 ] && [ "$(grep -cx 'reached_end=no' "$es")" = 1 ] &&
+     [ "$(grep -c '^[[:space:]]*trap[[:space:]]' "$es")" = 1 ] &&
+     [ "$(grep -c 'on_exit *()' "$es")" = 1 ] && [ "$(grep -c '^trap on_exit EXIT$' "$es")" = 1 ]
+     echo $? )
+check "exit trap of test-scripts.sh: one on_exit, one trap, reached_end=yes last" '[ "$r" = 0 ]'
 # The summary runs them: the last two checks before the summary line are the guards. A run
 # cannot see its own summary, so this reads the script.
 last=$(awk '/^echo "cleanup tests:/ { print before; print last } NF { before = last; last = $0 }' \

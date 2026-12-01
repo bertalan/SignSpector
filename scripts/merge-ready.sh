@@ -105,7 +105,7 @@ while :; do
     running=$(printf '%s\n' "$state" | awk -F '\t' '$1 == "running" { printf "%s%s", s, $2; s = ", " }')
     [ -n "$running" ] || break
     now_s=$(date +%s) || cannot "date failed"
-    elapsed=$(( now_s - start ))
+    elapsed=$(( ${now_s:?} - ${start:?} ))
     [ "$elapsed" -lt "$timeout" ] || not_ready "timed out after ${timeout}s; still running: $running"
     sleep "$interval"
 done

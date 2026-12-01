@@ -1585,16 +1585,45 @@ done; done; done; done; done
 printf '%s\n' 'FAIL: 1 blocks (2 checks) skipped outside Windows' \
     'FAIL: 3 blocks ended in neither block_end nor skip' | cmp -s - "$work/guards.err"
 expect "guards: the FAIL messages name the counts" 0 $?
+# The rule scripts and the hooks write every name inside $(( )) as ${name:?}. On macOS, sh is
+# bash 3.2: a bare unset name there stops the script with exit status 0. For check-public.sh,
+# exit 0 means "nothing found". dash reads the name as 0 and goes on. ${name:?} stops both shells
+# with an error status. Each $(( must open an expression this check reads, so none is skipped.
+# Every file under scripts/, also in a subfolder, but the script tests, and every hook: a new one
+# is read too. find gives the path of each file. rule_list runs first on a made-up tree.
+rule_list() { (cd "$1" && find scripts .githooks -type f ! -path 'scripts/test-*' | sort); }
+mkdir -p "$work/rl/scripts/lib" "$work/rl/.githooks"
+for f in scripts/a.sh scripts/lib/x.sh scripts/test-a.sh .githooks/h; do : > "$work/rl/$f"; done
+[ "$(rule_list "$work/rl")" = "$(printf '%s\n' .githooks/h scripts/a.sh scripts/lib/x.sh | sort)" ]
+expect "rule scripts: the list holds files in subfolders and leaves out the script tests" 0 $?
+rule_files=$(rule_list "$src/..")
+arith=$(cd "$src/.." && grep -oh '\$(([^)]*))' $rule_files)
+opens=$(cd "$src/.." && cat $rule_files | grep -o '\$((' | grep -c .)
+bare=$(printf '%s\n' "$arith" | sed 's/\${[A-Za-z_][A-Za-z0-9_]*:?}//g' | grep '[A-Za-z_]')
+# It must read check-public.sh, a hook and at least one expression, so a list that reads nothing,
+# or no hook, fails. Every entry must be a file it can read.
+[ -z "$bare" ] && [ "$(printf '%s\n' "$arith" | grep -c .)" = "$opens" ] && [ "$opens" -ge 1 ] &&
+    printf '%s\n' $rule_files | grep -qx scripts/check-public.sh &&
+    printf '%s\n' $rule_files | grep -qx .githooks/pre-commit &&
+    (cd "$src/.." && cat $rule_files >/dev/null)
+expect "rule scripts: every name inside \$(( )) is written \${name:?}" 0 $?
+[ -z "$bare" ] || printf '%s\n' "$bare" | sed 's/^/bare name in: /' >&2
+# This records the assumption about the shell: ${name:?} stops a script with an error status.
+sh -c 'set -u; a=$(( ${never_set_name:?} + 1 )); exit 0' 2>/dev/null
+[ $? -ne 0 ]; expect "rule scripts: \${name:?} unset stops with an error status" 0 $?
 # A run that stops before its end fails, in each of the three script tests. On macOS, sh is bash
 # 3.2. It ends a script with exit status 0 when set -u stops it inside $(( )). The exit trap of
 # each suite turns that into exit 2. Each suite's own lines run here in a small script: its
 # reached_end=no, its on_exit and its trap line, then a body that stops early or reaches the end.
-exit_case() { # exit_case <suite> <body>: prints the exit status
-    { echo 'set -u'; echo 'work=$(mktemp -d) || exit 9'
+# The trap also removes the folder in work, in every case.
+exit_case() { # exit_case <suite> <body>: prints the exit status, and "kept" if work is left
+    mkdir -p "$work/ec"
+    { echo 'set -u'; echo "work='$work/ec'"
       grep -x 'reached_end=no' "$src/$1"
       awk '/^on_exit\(\) \{$/ { on = 1 } on { print } on && /^\}$/ { on = 0 }' "$src/$1"
       grep '^trap ' "$src/$1"; printf '%s\n' "$2"; } > "$work/exit_case.sh"
-    sh "$work/exit_case.sh" 2>/dev/null; echo $?
+    sh "$work/exit_case.sh" 2>/dev/null; r=$?
+    if [ -d "$work/ec" ]; then echo "$r kept"; else echo "$r"; fi
 }
 grid_bad=0; grid_n=0
 for es in test-scripts.sh test-cleanup.sh test-hooks.sh; do
@@ -1610,13 +1639,14 @@ for es in test-scripts.sh test-cleanup.sh test-hooks.sh; do
 done
 [ "$grid_bad" -eq 0 ] && [ "$grid_n" -eq 12 ]
 expect "exit trap: 12 cases, a stop before the end fails" 0 $?
-# Each suite sets reached_end=yes once, on the line before its last line, and has one trap,
-# on_exit. A line that starts with a trap after spaces or tabs counts as a trap.
+# Each suite sets reached_end=yes once, on the line before its last line, defines on_exit once
+# and has one trap, on_exit. A line that starts with a trap after spaces or tabs counts as a trap.
 for es in test-scripts.sh test-cleanup.sh test-hooks.sh; do
     [ "$(tail -n 2 "$src/$es" | head -n 1)" = reached_end=yes ] &&
         [ "$(grep -cx 'reached_end=yes' "$src/$es")" = 1 ] &&
         [ "$(grep -cx 'reached_end=no' "$src/$es")" = 1 ] &&
         [ "$(grep -c '^[[:space:]]*trap[[:space:]]' "$src/$es")" = 1 ] &&
+        [ "$(grep -c 'on_exit *()' "$src/$es")" = 1 ] &&
         [ "$(grep -c '^trap on_exit EXIT$' "$src/$es")" = 1 ]
     expect "exit trap: $es reaches reached_end=yes last, one trap" 0 $?
 done

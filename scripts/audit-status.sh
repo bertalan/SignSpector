@@ -37,7 +37,7 @@ if [ -n "$last_audit" ]; then
 else
     # No audit yet: count every commit except the repository's initial one.
     total=$(git rev-list --count "$tip") || exit 2
-    since=$(( total > 0 ? total - 1 : 0 ))
+    since=$(( ${total:?} > 0 ? ${total:?} - 1 : 0 ))
 fi
 
 case "$mode" in

@@ -8,11 +8,14 @@
 # Local only: nothing on GitHub is ever deleted. Merged remote branches stay there as history;
 # draft pull requests are reported.
 #
-# Removed: untracked, not ignored, unambiguous junk (.DS_Store, *.orig, *.rej); local branches
-# already merged into main and not checked out anywhere.
+# Removed: untracked, not ignored, unambiguous junk (.DS_Store, *.orig, *.rej); ignored .DS_Store
+# files outside ignored folders; local branches already merged into main and not checked out
+# anywhere.
 # Never removed, only listed: worktrees (any state), backups and editor files (*.bak, *.swp,
 # *~), other untracked files, unmerged branches. Never touched: tracked files, anything in an
 # ignored folder, and always tests/corpus/ (real documents), tests/out/, target/; main.
+# Exit status: 0 done; 1 something could not be removed, or git ls-files or check-ignore failed;
+# 2 refused.
 set -uf
 export LC_ALL=C
 
@@ -69,7 +72,7 @@ for b in $(git for-each-ref --no-merged "$main_ref" --format='%(refname)' refs/h
     echo "keep local branch (not merged): $b"
 done
 
-# 3. Plan: untracked junk outside ignored folders; the rest listed for review.
+# 3. Plan: junk outside ignored folders; the other untracked files listed for review.
 junk='(^|/)(\.DS_Store|[^/]*\.(orig|rej))$'
 files=""
 old_ifs=$IFS
@@ -77,7 +80,10 @@ IFS=$nl
 # Folders with real documents and build output are never touched, even if .gitignore lacks them.
 # -i: on case-insensitive file systems (macOS, Windows) tests/Corpus/ is the same folder.
 # "?: git quotes some names ("tests/corpus/a\"b"); those are not even printed.
-for f in $(git -c core.quotepath=off ls-files --others --exclude-standard | grep -Eiv '^"?(tests/corpus|tests/out|target)/'); do
+# A failing listing removes nothing it should have listed: a review line, and exit 1.
+untracked=$(git -c core.quotepath=off ls-files --others --exclude-standard) || {
+    echo "review (git ls-files failed, untracked files not checked)"; untracked=""; status=1; }
+for f in $(printf '%s\n' "$untracked" | grep -Eiv '^"?(tests/corpus|tests/out|target)/'); do
     # git quotes names with a backslash or a double quote ("a\\b.orig"): never removed.
     case "$f" in \"*) printf '%s\n' "review (special characters, not removed): $f"; continue ;; esac
     if printf '%s\n' "$f" | grep -Eq "$junk"; then
@@ -86,6 +92,30 @@ for f in $(git -c core.quotepath=off ls-files --others --exclude-standard | grep
     else
         printf '%s\n' "review (untracked, not removed): $f"
     fi
+done
+# Ignored .DS_Store files outside ignored and protected folders go too, also in untracked folders
+# (owner's decision, 2026-12-01, audit 0014, F4). git lists every ignored file. A candidate whose
+# folder git ignores stays, even when that folder holds a tracked file. check-ignore also reports
+# a folder under an ignored one. The folder is asked with a trailing slash, so a folder whose
+# contents are ignored (dir/*) counts as ignored too. check-ignore reads a pathspec. The leading
+# ./ keeps a name that starts with : or - from being taken as magic or as an option.
+ignored_files=$(git -c core.quotepath=off ls-files --others --ignored --exclude-standard) || {
+    echo "review (git ls-files failed, ignored files not checked)"; ignored_files=""; status=1; }
+for f in $(printf '%s\n' "$ignored_files" | grep -Eiv '^"?(tests/corpus|tests/out|target)/' |
+        grep -E '(^|/)\.DS_Store"?$'); do
+    # git quotes names with a backslash or a double quote: never removed, listed for review. Such
+    # a name is listed even inside an ignored folder, which is not asked first: noise only.
+    case "$f" in \"*) printf '%s\n' "review (special characters, not removed): $f"; continue ;; esac
+    case "$f" in
+        */*) git check-ignore -q --no-index "./${f%/*}/"; ignored=$? ;;
+        *) ignored=1 ;;   # at the top: no folder to check
+    esac
+    # check-ignore: 0 ignored, 1 not ignored, anything else an error: the file stays, exit 1.
+    case $ignored in
+        0) continue ;;
+        1) plan "would remove junk file: $f"; files="$files$f$nl" ;;
+        *) printf '%s\n' "review (git check-ignore failed, not removed): $f"; status=1 ;;
+    esac
 done
 IFS=$old_ifs
 
@@ -102,8 +132,8 @@ fi
 
 # 5. Removal (unless --plan).
 n=$(printf '%s%s' "$branches" "$files" | grep -c .)
-if [ "$n" -eq 0 ]; then echo "nothing to remove"; exit 0; fi
-[ "$plan_only" -eq 1 ] && exit 0
+if [ "$n" -eq 0 ]; then echo "nothing to remove"; exit "$status"; fi
+[ "$plan_only" -eq 1 ] && exit "$status"
 
 IFS=$nl
 for b in $branches; do
