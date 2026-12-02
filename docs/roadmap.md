@@ -152,7 +152,7 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       `cd3620d` (`CLAUDE.md`). Encode the exception if a second remote is ever added;
     - `core.commentChar` other than `#`: `git commit -v` is refused (fails closed).
 
-- [ ] 0.6 Way of working: the four changes the owner adopted on 2026-11-25, after one point
+- [x] 0.6 Way of working: the four changes the owner adopted on 2026-11-25, after one point
   closed first.
   - Closed first, test first: the marker search of `audit-status.sh` says when `find` or `grep`
     fails, never "none". Markers found before the failure are still listed. The report names a
@@ -251,6 +251,18 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
     `.github/workflows/ci.yml` is not read; it has no `$(( ))`. A value that is itself a name
     (`zz=yy`) still ends bash 3.2 with status 0. The values today come from `git rev-list --count`,
     `date +%s` and a literal 0.
+  - Known limit, found in the review of b246b09: the `gh` calls of `scripts/cleanup.sh`,
+    `scripts/audit-status.sh` and `scripts/merge-ready.sh` have no time limit. In
+    `merge-ready.sh`, `MERGE_READY_TIMEOUT` bounds the wait loop, not a single call. On
+    2026-12-01 one run of `cleanup.sh --plan` waited 15 minutes after its lines on merged remote
+    branches. That is where it calls `gh auth status` and `gh pr list`. On 2026-12-02 it did not
+    happen again: three runs took 3 to 4 seconds. macOS has no `timeout` command, so a time
+    limit needs one written for these scripts, with its tests. No step plans it. The owner chose
+    on 2026-12-02 to list the limit, after the proposal to do so (translated from Italian:
+    "let's proceed according to plan"). If the stall comes back, a step for it goes into this
+    roadmap. The hooks never stall on it: `audit-status.sh --gate-commit` and `--gate-push`
+    exit before any `gh` call. A run that waits can be stopped with Ctrl-C. `cleanup.sh` removes
+    files only after its `gh` calls, so a stopped run has removed nothing.
   - Questions for the owner, from audit 0012 and from one review. The owner answered them on
     2026-11-27:
     - F1: the linked-root and corpus-link tests stay skipped on Windows, and `test-scripts.sh`
@@ -261,26 +273,30 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       to the owner stay with the owner;
     - from the review of `scripts/merge-ready.sh`: an audit report is never pushed alone. It
       goes with a reviewed commit, so the head always has a verdict. `CLAUDE.md` says so.
-  - Still open: a note of audit 0012, not a finding. Four of the five commits in its range
-    mainly close minor points moved from the commit before. The PR size of about 400 changed
-    lines is set; the owner may still weigh the note against it.
+  - Audit 0012 left a note, not a finding. Four of the five commits in its range mainly close
+    minor points moved from the commit before. The owner closed it on 2026-12-02 and kept the
+    rules as they are, PRs of about 400 changed lines included.
   - Done when:
     - the point closed first is done: a0fba6d, 9e356e9;
     - `docs/lessons.md` holds its first lessons: 09c56df, 3d5286d;
     - `scripts/merge-ready.sh` is done, with its tests and breakages: d0dcdc1, 87735e6;
     - the model by risk, the missing-test rule and the owner's answers are in `CLAUDE.md` and
       here: 3219a83;
-    - `CLAUDE.md` and both agent prompts state the "Done when" rule;
-    - steps 0.3, 0.6 and 1.1 to 1.7 have their lists;
+    - `CLAUDE.md` and both agent prompts state the "Done when" rule: 7fb3c5a, df73163;
+    - steps 0.3, 0.6 and 1.1 to 1.7 have their lists: 7fb3c5a;
     - the findings of audits 0012 and 0013 are closed: 2a245c9, bbb6797, b773d1b, 3219a83;
     - the end-of-run checks against a skip outside Windows (both script tests) and against a
       block left open (`scripts/test-scripts.sh`) have tests, with their breakages: df73163;
     - the count check of each block has tests in both script tests: ff76c2e;
     - `blocks_closed` checks that no block of `scripts/test-cleanup.sh` is left open: ff76c2e.
       The PR description quotes the breakages of both;
-    - the three script tests fail a run that stops before its end, with their breakages;
-    - the rule scripts that use `set -u` and `$(( ))` fail a stop inside it too, test first;
-    - the findings of audit 0014 are closed.
+    - the three script tests fail a run that stops before its end, with their breakages:
+      ff76c2e;
+    - the rule scripts that use `set -u` and `$(( ))` fail a stop inside it too, test first:
+      b246b09;
+    - the findings of audit 0014 are closed: 72ee6d8 (the report), ff76c2e (F1, F2, F3, F6),
+      b246b09 (F4), the PR description (F5), CI run 46539410213, its four jobs green on
+      df73163 (F7).
 
 ## Phase 1: how do we write files safely, before any cryptography?
 
