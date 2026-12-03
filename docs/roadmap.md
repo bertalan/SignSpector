@@ -357,12 +357,13 @@ With pure functions for names and confirmation, and a writer that never overwrit
     its dot count? What does an empty name become? What does a reserved name become, which
     names are reserved, and do trailing spaces before the dot count? What does a forbidden
     character become, and how many `_` does invalid UTF-8 give? Where does the `(n)` of R17
-    go? R32 in `docs/design.md` holds the answers, with the order of its rules. The details
-    the author added wait for the owner: "Before 1.1" in "What is still open?" in
-    `docs/design.md`.
+    go? R32 in `docs/design.md` holds the answers, with the order of its rules. "Before 1.1"
+    in "What is still open?" in `docs/design.md` waits for the owner. It asks about the
+    details the author added, the letter case of reserved names, format characters, HFS+ and the
+    cases of R34.
   - Done when:
     - R32 in `docs/design.md` holds the owner's eleven answers of 2026-12-02;
-    - the owner answered "Before 1.1", and R32 holds the answer;
+    - the owner answered "Before 1.1", and R32, R34 or the roadmap holds each answer;
     - each rule above has a unit test, seen red first;
     - `changed` is true exactly when the name differs from the input (R32);
     - both property tests pass;

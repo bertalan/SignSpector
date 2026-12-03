@@ -306,10 +306,9 @@ script. R31 says how every file is created and which files may ever be replaced.
     ` (n)` is cut at its end, without breaking a character. The ` (n)` and the extension are
     kept whole. `x` 251 times and `.pdf` (255 bytes) gives `x` 247 times and ` (1).pdf`. The
     cut falls at the end: `a`, `x` 250 times and `.pdf` gives `a`, `x` 246 times and
-    ` (1).pdf`. This cut waits for
-    the owner's confirmation ("Before 1.2" in "What is still open?"). The name a variant comes
-    from counts as taken, so a variant never equals it: `x` 247 times and ` (1).pdf` gives `x`
-    247 times and ` (2).pdf`;
+    ` (1).pdf`. This cut waits for the owner's confirmation ("Before 1.2" in "What is still
+    open?"). The name a variant comes from counts as taken, so a variant never equals it: `x`
+    247 times and ` (1).pdf` gives `x` 247 times and ` (2).pdf`;
   - collisions are checked case-insensitively and normalization-insensitively (NTFS and the
     APFS default are case-insensitive; APFS treats NFC and NFD as the same name), so two
     documents never compete for names that the file system sees as equal;
@@ -671,6 +670,26 @@ here.
   `CONİN$`.
 - R32 keeps Unicode format characters, such as U+202E (right-to-left override). They can
   disguise an extension in a file manager. Should the bidirectional controls become `_`?
+- R32 says that names are valid on macOS. HFS+ is the file system of older Macs and of many
+  external disks. It stores names in a variant of NFD, with a limit of 255 UTF-16 units of that
+  form. `ǖ` (U+01D6) 127 times is 254 bytes in NFC, which R32 keeps, and 381 units in NFD. Is
+  HFS+ a target, so that the limit also counts decomposed units? Or does "macOS" mean APFS only,
+  and should R32 say so?
+- R34 lists the file-name cases tested end to end. R34 does not name these cases of R32:
+  - a leading `-` or `.`, and invalid UTF-8. R32 had them before 2026-12-02, and the owner's
+    answers of that date fixed their results;
+  - leading spaces, and trailing dots and spaces. R32 had them before 2026-12-02. Removing them,
+    not replacing them by `_`, is the author's detail;
+  - unpaired surrogates. R32 had them before 2026-12-02. One `_` for each on Windows is the
+    author's detail;
+  - a name that is only an extension, and `document` for an empty name. The owner's answers of
+    2026-12-02 added them;
+  - the cut of a `(n)` variant, which the author added on 2026-12-03 ("Before 1.2").
+
+  The "reserved names" and "over-long names" of R34 may cover `CONIN$`, `CON .pdf` and the 32-byte
+  limit of an extension. Should R34 list the cases above (for example an envelope named
+  `.pdf.p7m`, and one whose name starts with `-`)? Or are the unit tests of steps 1.1 and 1.2
+  enough, and should the roadmap say so?
 
 ### Before 1.2 (free names)
 - A `(n)` variant may pass the 255-byte limit of R32. R32 then cuts the part before the ` (n)`
