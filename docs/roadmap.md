@@ -90,11 +90,17 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
     - other signed formats and cases are evaluated for version `2.0.0`, decided on 2026-11-25
       and 2026-11-26. Signed PDF files on their own joined the list on 2026-11-26. The same day
       `adbe.pkcs7.detached` and `adbe.pkcs7.sha1` left it; only `adbe.x509.rsa_sha1` stays. The
-      list is in `docs/design.md`, "What do we evaluate for version 2?".
+      list is in `docs/design.md`, "What do we evaluate for version 2?";
+    - the rules of portable names (R32), decided on 2026-12-02. A leading `-` or `.` gets a `_`
+      before it, and so does a reserved Windows name. A name that is only an extension keeps it:
+      `.pdf` gives `_.pdf`. An extension is kept whole only up to 32 bytes after its dot. A name
+      left empty becomes `document`. Each forbidden character becomes `_`, and invalid UTF-8 gives
+      one `_` for each invalid part. `CON .pdf`, `CONIN$` and `CONOUT$` are reserved too. The
+      `(n)` of R17 goes before the extension: `_.pdf` gives `_ (1).pdf`.
 
   The questions these decisions opened are in "What is still open?" in `docs/design.md`. Each
-  names the roadmap step that needs the answer: 1.4, 1.5, 1.6, 1.7, 2.4, 3.1, 3.2, 3.5, 3.6,
-  3.7, 3.9, 4.2, 4.4, 5.1, 5.2, 5.3, 7.1.
+  names the roadmap step that needs the answer: 1.1, 1.2, 1.4, 1.5, 1.6, 1.7, 2.4, 3.1, 3.2,
+  3.5, 3.6, 3.7, 3.9, 4.2, 4.4, 5.1, 5.2, 5.3, 7.1.
 - [x] 0.5 Remaining gaps in the rule-script tests. The reviews of PR #1, PR #2 and PR #3 found
   them. This step closed the ones below that are not listed as known limits. The owner marked
   the step done with these limits listed (2026-11-25). Each known limit needs a test before the
@@ -257,8 +263,8 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
     2026-12-01 one run of `cleanup.sh --plan` waited 15 minutes after its lines on merged remote
     branches. That is where it calls `gh auth status` and `gh pr list`. On 2026-12-02 it did not
     happen again: three runs took 3 to 4 seconds. macOS has no `timeout` command, so a time
-    limit needs one written for these scripts, with its tests. No step plans it. The owner chose
-    on 2026-12-02 to list the limit, after the proposal to do so (translated from Italian:
+    limit needs one written for these scripts, with its tests. No step plans it. The author
+    proposed to list the limit. The owner agreed on 2026-12-02 (translated from Italian:
     "let's proceed according to plan"). If the stall comes back, a step for it goes into this
     roadmap. The hooks never stall on it: `audit-status.sh --gate-commit` and `--gate-push`
     exit before any `gh` call. A run that waits can be stopped with Ctrl-C. `cleanup.sh` removes
@@ -305,35 +311,86 @@ With pure functions for names and confirmation, and a writer that never overwrit
 - [x] 1.0 Envelope names (`is_envelope`, R1a): delivered with the project setup (0.1).
 - [ ] 1.1 Portable names (`names` module, R32):
   `portable_name(raw) -> PortableName { name, changed }`.
-  - Tests, one per rule:
-    - forbidden characters;
-    - control characters;
-    - trailing dot and space;
-    - reserved Windows names (any case, with extension, superscript digits);
-    - leading `-` and `.`;
-    - `.` and `..`;
-    - invalid UTF-8;
-    - NFC;
-    - the 255-byte/255-unit limit, without breaking a character or the extension;
-    - an empty result, which gives the fallback name.
+  - Tests, one per rule of R32, in its order:
+    - forbidden characters, control characters and invalid UTF-8, each becoming `_` (`a:b.pdf` gives
+      `a_b.pdf`; in a run each one gives its `_`: `a:*b.pdf` gives `a__b.pdf`). Every character of
+      the list in R32 is tested, as a grid, each giving `_`. At the boundaries, U+001F and U+007F
+      give `_`; U+0020 inside a name and U+0080 stay. Invalid UTF-8 gives one `_` per invalid part:
+      the bytes `FF FE` give `__`, `E2 82` gives `_`, and `ED A0 80` gives `___`. These byte tests
+      run on macOS and Linux (`cfg(unix)`): on Windows safe Rust cannot build a name from them;
+    - on Windows (`cfg(windows)`), an unpaired surrogate, which gives one `_`;
+    - a valid U+FFFD, which stays;
+    - NFC, after the replacement and before the cut. An NFD name becomes NFC. `a<`, U+0338 and
+      `b` gives `a_`, U+0338 and `b`, not `a≮b`. U+0958 85 times (255 bytes, 510 in NFC) is
+      cut to 255 bytes;
+    - leading spaces, and trailing dots and spaces, removed; a leading or a trailing U+00A0
+      stays. Mixed endings are removed whole: `x. .` gives `x`;
+    - an empty result, which gives `document`; `.`, `..` and `. ` give `document` too;
+    - leading `-` and `.`, which get a `_` before them, after leading spaces and trailing dots
+      and spaces are removed (` -x.pdf`, `.pdf.`, `-x.pdf ` with a space at the end);
+    - a name that is only an extension, which keeps it (`.pdf` gives `_.pdf`);
+    - reserved Windows names, which get a `_` before them. They are judged in any case, with
+      superscript digits, by the part before the first dot without its trailing spaces. They are
+      judged after leading spaces are removed: ` CON.pdf` gives `_CON.pdf`. `CONIN$` and `CONOUT$`
+      are reserved too. Examples: `CON.pdf`, `NUL.tar.gz`, `CON .pdf`. `CON.` followed by 33
+      letters gives `_CON.` and the 33 letters. `CON` followed by 300 spaces and `.pdf` gives
+      `_CON`, 247 spaces and `.pdf`, 255 bytes. Every name of the list in R32 is tested, as
+      a grid. Names near a reserved one stay unchanged, with `changed` false: `CONTRACT.pdf`,
+      `COM10.pdf`, `LPT10.pdf`, `COM⁴.pdf`, `x.CON.pdf`, and `CON`, U+00A0 and `.pdf` (a space is
+      U+0020 only);
+    - the 255-byte limit, without breaking a character or the extension. The extension is the
+      part from the last dot on: `x` 300 times and `.tar.gz` gives `x` 252 times and `.gz`. A
+      cut inside a character steps back: `é` 200 times and `.pdf` gives `é` 125 times and
+      `.pdf`, 254 bytes;
+    - an extension of more than 32 bytes after its dot, cut with the stem (`.` or `a.`
+      followed by 300 letters). In a name long enough to be cut: 32 bytes kept whole, 33 cut.
+      The limit counts bytes, not characters: `x` 300 times, `.` and `é` 17 times (34 bytes
+      after the dot) gives `x` 255 times;
+    - a cut that leaves a trailing dot or space, or a reserved name (`CON`, 300 spaces and
+      `x` gives `_CON`);
+    - a `_` after a cut that needs a second cut: `CON`, 300 spaces and `x.pdf` gives `_CON`,
+      247 spaces and `.pdf`, 255 bytes.
   - Property tests (`proptest`): the output is always valid on all three systems, and idempotent
     (`portable(portable(x)) == portable(x)`).
-  - First decide the questions "Before 1.1" in `docs/design.md`.
+  - The owner answered eleven questions on 2026-12-02. What does a leading `-` or `.` become?
+    What does a name that is only an extension become? How long can an extension be, and does
+    its dot count? What does an empty name become? What does a reserved name become, which
+    names are reserved, and do trailing spaces before the dot count? What does a forbidden
+    character become, and how many `_` does invalid UTF-8 give? Where does the `(n)` of R17
+    go? R32 in `docs/design.md` holds the answers, with the order of its rules. The details
+    the author added wait for the owner: "Before 1.1" in "What is still open?" in
+    `docs/design.md`.
   - Done when:
-    - the owner's answers to "Before 1.1" are in `docs/design.md`;
+    - R32 in `docs/design.md` holds the owner's eleven answers of 2026-12-02;
+    - the owner answered "Before 1.1", and R32 holds the answer;
     - each rule above has a unit test, seen red first;
-    - leading spaces and unpaired surrogates have a test too (R32);
     - `changed` is true exactly when the name differs from the input (R32);
     - both property tests pass;
     - the file-name cases R34 lists that this module can test on its own have tests;
     - the PR names the R34 cases left and the step that tests them.
 - [ ] 1.2 Collision key and free name (R17, R32): `collision_key` ignores case and
   normalization. `next_free_name("x.pdf", taken)` gives `x (1).pdf`, `x (2).pdf`..., still
-  within the length limit.
+  within the length limit. How a variant at the limit is cut waits for the owner: "Before 1.2"
+  in "What is still open?" in `docs/design.md`.
   - Done when:
+    - the owner answered "Before 1.2", and R32 holds the answer;
     - `collision_key` gives one key for names that differ only in case or normalization;
     - `next_free_name` gives `(1)`, `(2)` in order, keeping the extension, within the length
-      limit;
+      limit. The `(n)` goes before the extension of R32, the part from the last dot on:
+      `_.pdf` gives `_ (1).pdf`, and `_NUL.tar.gz` gives `_NUL.tar (1).gz`. A name with no dot
+      gets it at the end: `x` gives `x (1)`. So does a name whose extension has more than 32
+      bytes after its dot. At the boundary, `x.` and 32 letters gives `x (1).` and the 32
+      letters. `x.` and 33 letters gives `x.`, the 33 letters and ` (1)`. An extension of 16 `é`
+      (32 bytes) counts as one. `x.` and 17 `é` (34 bytes) gives `x.`, the 17 `é` and ` (1)`;
+    - a variant that would pass the limits is cut before its ` (n)`: `x` 251 times and `.pdf`
+      (255 bytes) gives `x` 247 times and ` (1).pdf`, 255 bytes. The cut falls at the end: `a`,
+      `x` 250 times and `.pdf` gives `a`, `x` 246 times and ` (1).pdf`. A 255-byte name with no
+      extension gives a 255-byte variant that ends in ` (1)`. The cut never breaks a character:
+      `é` 125 times and `.pdf` gives `é` 123 times and ` (1).pdf`, 254 bytes. It makes room for
+      a longer `(n)`: `x` 251 times and `.pdf`, with `(10)`, gives `x` 246 times and
+      ` (10).pdf`, 255 bytes;
+    - the name a variant comes from counts as taken: `x` 247 times and ` (1).pdf` gives `x` 247
+      times and ` (2).pdf`;
     - each `(n)` variant is a portable name (R32);
     - a property test shows that its result never has the `collision_key` of a taken name;
     - the NFC/NFD and case collisions R34 lists have tests at unit level;
@@ -345,9 +402,8 @@ With pure functions for names and confirmation, and a writer that never overwrit
     - an envelope name with a forbidden character gives a portable output name (1.1);
     - a name left with no extension (`x.p7m` gives `x`) has a test: it gets no extension until
       content sniffing (R18, step 3.8);
-    - a name whose stem is empty after stripping (`.pdf.p7m`) has a test. The output does not
-      start with `.` (R32). The test states the exact name that `portable_name` (1.1) gives, as
-      "Before 1.1" in `docs/design.md` decides;
+    - a name whose stem is empty after stripping (`.pdf.p7m`) has a test. The output is
+      `_.pdf`: it keeps `.pdf` as its extension and does not start with `.` (R32);
     - `.m7m` names have a test too (R1a);
     - the PR names the R34 cases left and the step that tests them.
 - [ ] 1.4 i18n skeleton (R27): pick the mechanism (Fluent or `rust-i18n`, decided with the

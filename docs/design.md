@@ -253,15 +253,63 @@ script. R31 says how every file is created and which files may ever be replaced.
 - R32. Portable file names. Names taken from envelopes (and the `(n)` variants) must be
   valid on Windows, macOS and Linux at the same time, and on FAT32 and exFAT, whatever
   system the tool runs on (archives move between systems):
-  - removed or replaced: `/` `\` `:` `*` `?` `"` `<` `>` `|`, NUL and control characters
-    U+0000–U+001F and U+007F; trailing dots and spaces; leading spaces;
-  - reserved Windows names, with or without extension and in any case: `CON`, `PRN`, `AUX`,
-    `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9` (also with superscript digits `¹²³`);
-  - leading `-` (taken as an option by shell commands) and leading `.` (hidden on macOS and
-    Linux) are neutralised; `.` and `..` are never names;
-  - invalid UTF-8 or unpaired surrogates are replaced; names are stored in Unicode NFC;
-  - length: at most 255 UTF-8 bytes and 255 UTF-16 units per component, cut without breaking
-    a character or the extension;
+  - the rules run in the order below. The order is the author's. The owner decided some
+    points on 2026-12-02. They are the `_` prefix, the extension and its 32 bytes, and
+    `document`. They are also the reserved names, the forbidden characters, the count of `_`
+    for invalid UTF-8 and the place of `(n)`:
+    1. each forbidden character becomes `_`: `/` `\` `:` `*` `?` `"` `<` `>` `|`, NUL and the
+       control characters U+0000–U+001F and U+007F. `a:b.pdf` gives `a_b.pdf`. Invalid UTF-8
+       becomes `_` too, one `_` for each invalid part as Rust's `String::from_utf8_lossy`
+       counts them. The bytes `FF FE` are two parts and give `__`; `E2 82` is one part and
+       gives `_`. On Windows a name is UTF-16. Each unpaired surrogate gives one `_`, one for
+       each U+FFFD that `OsStr::to_string_lossy` gives. On other systems the same surrogate
+       written as bytes (`ED A0 80`) is invalid UTF-8 and gives `___`. A valid U+FFFD in a
+       name stays. The name is then stored in Unicode NFC;
+    2. leading spaces, and trailing dots and spaces, are removed. A space, in every step of
+       R32, is U+0020 only;
+    3. a name left empty becomes `document`, fixed and in English on every system. `.` and
+       `..` give `document`, and so does `. ` (what `. .p7m` leaves);
+    4. a leading `-` or `.` gets a `_` before it. Shell commands take a leading `-` as an
+       option, and macOS and Linux hide a name with a leading `.`. `-draft.pdf` gives
+       `_-draft.pdf`, and `.hidden.pdf` gives `_.hidden.pdf`. The rest of the name is kept.
+       A name that is only an extension keeps it. `.pdf`, left from `.pdf.p7m`, gives
+       `_.pdf`, which still opens as a PDF. `.gitignore` gives `_.gitignore`;
+    5. a reserved Windows name gets a `_` before it: `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`,
+       `CONOUT$`, `COM0`–`COM9`, `LPT0`–`LPT9`, in any case, also with the superscript digits
+       `¹²³`. A name is judged by the part before its first dot, without its trailing spaces.
+       A name with no dot is judged whole. `CON.pdf` gives `_CON.pdf`, `NUL.tar.gz` gives
+       `_NUL.tar.gz`, and `CON .pdf` gives `_CON .pdf`;
+    6. the name is cut to at most 255 UTF-8 bytes and 255 UTF-16 units, without breaking a
+       character. A name within 255 bytes always has at most 255 units. The extension is kept
+       whole, and the part before it is cut at its end. Here the extension is the part from
+       the last dot on. It counts only when it has at most 32 UTF-8 bytes after its dot. A
+       longer one is cut with the stem: `.` or `a.` followed by 300 letters is cut to the
+       limit;
+    7. after a cut, steps 2, 5 and 6 run again. A cut can leave a trailing dot or space, or a
+       reserved name: `CON`, 300 spaces and `x` gives `_CON`.
+
+    A name with its `_` no longer starts with `-` or `.`. It is not reserved either. So no
+    name gets a second `_` before it.
+
+    Some details are the author's, not the owner's. They wait for the owner's confirmation
+    ("Before 1.1" in "What is still open?"):
+    - the order of the steps, and step 7;
+    - leading spaces, and trailing dots and spaces, are removed, not replaced by `_`;
+    - one `_` for each unpaired surrogate on Windows;
+    - NFC after the replacement and before the cut;
+    - the extension from the last dot on, and the cut at the end of the part before it;
+    - a space is U+0020 only, and a valid U+FFFD stays;
+    - `document` is never translated;
+  - the `(n)` of R17 goes before the extension of step 6: `_.pdf` gives `_ (1).pdf`, and
+    `_NUL.tar.gz` gives `_NUL.tar (1).gz`. A name with no such extension gets it at the end:
+    `x` gives `x (1)`. A variant may pass the limits of step 6. Then the part before the
+    ` (n)` is cut at its end, without breaking a character. The ` (n)` and the extension are
+    kept whole. `x` 251 times and `.pdf` (255 bytes) gives `x` 247 times and ` (1).pdf`. The
+    cut falls at the end: `a`, `x` 250 times and `.pdf` gives `a`, `x` 246 times and
+    ` (1).pdf`. This cut waits for
+    the owner's confirmation ("Before 1.2" in "What is still open?"). The name a variant comes
+    from counts as taken, so a variant never equals it: `x` 247 times and ` (1).pdf` gives `x`
+    247 times and ` (2).pdf`;
   - collisions are checked case-insensitively and normalization-insensitively (NTFS and the
     APFS default are case-insensitive; APFS treats NFC and NFD as the same name), so two
     documents never compete for names that the file system sees as equal;
@@ -612,10 +660,23 @@ question below is answered before the roadmap step named in its heading; that st
 here.
 
 ### Before 1.1 (portable names)
-- R32 neutralises a leading `-` or `.`, but does not say how. Is the character removed, or is a
-  prefix such as `_` added?
-- A name whose stem is empty after stripping, such as `.pdf` from `.pdf.p7m`: does it keep `.pdf`
-  as its extension? And a name such as `.gitignore`?
+- R32 holds the owner's answers of 2026-12-02. Some of its details are the author's, and R32
+  lists them. Does the owner confirm them? They decide results such as these:
+  - `x` 300 times and `.tar.gz` gives `x` 252 times and `.gz`;
+  - ` CON.pdf` gives `_CON.pdf`, and `CON`, 300 spaces and `x` gives `_CON`;
+  - `x.` gives `x`, not `x_`;
+  - `CON`, U+00A0 and `.pdf` stays unchanged.
+- R32 judges reserved names "in any case". Does that mean ASCII letters only, as Windows does
+  for device names? The Turkish dotless `ı` and dotted `İ` depend on it, as in `CONıN$` and
+  `CONİN$`.
+- R32 keeps Unicode format characters, such as U+202E (right-to-left override). They can
+  disguise an extension in a file manager. Should the bidirectional controls become `_`?
+
+### Before 1.2 (free names)
+- A `(n)` variant may pass the 255-byte limit of R32. R32 then cuts the part before the ` (n)`
+  and keeps the ` (n)` and the extension whole. The author wrote this rule on 2026-12-03. The
+  owner's answers keep the extension whole and put the `(n)` before it. Cutting the part before
+  the ` (n)` at its end is the author's choice. Does the owner confirm it?
 
 ### Before 1.4 (translations)
 - Translation mechanism (for example Fluent `.ftl` files embedded in the executable, or
