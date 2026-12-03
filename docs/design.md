@@ -281,10 +281,10 @@ script. R31 says how every file is created and which files may ever be replaced.
        `_NUL.tar.gz`, and `CON .pdf` gives `_CON .pdf`;
     6. the name is cut to at most 255 UTF-8 bytes and 255 UTF-16 units, without breaking a
        character. A name within 255 bytes always has at most 255 units. The extension is kept
-       whole, and the part before it is cut at its end. Here the extension is the part from
-       the last dot on. It counts only when it has at most 32 UTF-8 bytes after its dot. A
-       longer one is cut with the stem: `.` or `a.` followed by 300 letters is cut to the
-       limit;
+       whole, and the part before it, the stem, is cut at its end. Here the extension is the
+       part from the last dot on. It counts only when it has at most 32 UTF-8 bytes after its
+       dot. A longer one is cut with the stem: `.` or `a.` followed by 300 letters is cut to
+       the limit;
     7. after a cut, steps 2, 5 and 6 run again. A cut can leave a trailing dot or space, or a
        reserved name: `CON`, 300 spaces and `x` gives `_CON`.
 
@@ -297,7 +297,7 @@ script. R31 says how every file is created and which files may ever be replaced.
     - leading spaces, and trailing dots and spaces, are removed, not replaced by `_`;
     - one `_` for each unpaired surrogate on Windows;
     - NFC after the replacement and before the cut;
-    - the extension from the last dot on, and the cut at the end of the part before it;
+    - the extension from the last dot on, and the cut at the end of the stem;
     - a space is U+0020 only, and a valid U+FFFD stays;
     - `document` is never translated;
   - the `(n)` of R17 goes before the extension of step 6: `_.pdf` gives `_ (1).pdf`, and
