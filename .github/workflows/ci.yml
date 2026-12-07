@@ -123,6 +123,9 @@ jobs:
           sh scripts/test-scripts.sh
           sh scripts/test-cleanup.sh
           sh scripts/test-hooks.sh
+      - name: Tests of the fixture generator (OpenSSL 3.2 or later)
+        if: runner.os != 'Windows' # macOS and Linux, owner's decision of 2026-12-07 (roadmap 0.3)
+        run: sh scripts/test-make-fixtures.sh
       - name: Clippy
         run: cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
       - name: Tests
