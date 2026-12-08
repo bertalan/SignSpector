@@ -542,7 +542,7 @@ for gk in 0 1 2 5; do for gs in unset '' Linux Windows Windows_NT; do
     fi
 done; done
 check "guard: 20 cases of the grid"           '[ $grid_bad -eq 0 ] && [ $grid_n -eq 20 ]'
-# The exit trap of test-scripts.sh, which checks the traps of all three script tests. A run
+# The exit trap of test-scripts.sh, which checks the traps of all four script tests. A run
 # cannot check its own trap: if that trap kept status 0, its run would exit 0 even with a FAIL.
 # So this suite checks it too, with the lines of test-scripts.sh, as test-scripts.sh does.
 grid_bad=0; grid_n=0

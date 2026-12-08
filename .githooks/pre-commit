@@ -10,14 +10,29 @@ sh "$(git rev-parse --show-toplevel)/scripts/check-public.sh" --staged
 # Coherence audit every 5 commits (CLAUDE.md, "How do we keep long work from drifting?").
 sh "$(git rev-parse --show-toplevel)/scripts/audit-status.sh" --gate-commit
 
+# Non-interactive shells (GUI git clients, editors, agents) do not read ~/.zshrc. The fixture
+# tests find openssl@3 through brew: without brew in PATH, Homebrew's folders are added (Apple
+# silicon, then Intel Macs). Otherwise a Mac with OpenSSL 3.2 would be refused.
+command -v brew >/dev/null || PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+
 # Changes to the rules themselves: run their tests.
 if git diff --cached --name-only | grep -Eq '^(scripts|\.githooks)/'; then
     sh "$(git rev-parse --show-toplevel)/scripts/test-scripts.sh"
     sh "$(git rev-parse --show-toplevel)/scripts/test-cleanup.sh"
     sh "$(git rev-parse --show-toplevel)/scripts/test-hooks.sh"
+    # Needs OpenSSL 3.2 or later. Without it the run fails and names what is missing: no skip.
+    # git runs this hook with PIPE ignored, and a sh cannot reset a signal ignored on entry. The
+    # fixture tests fail when PIPE starts ignored, so perl sets it back to its default action and
+    # then starts them. perl comes with macOS, most Linux systems and Git for Windows.
+    if ! perl -e 1 2>/dev/null; then
+        echo "Error: perl not found in PATH: the hook needs it to start the fixture tests with PIPE at its default action." >&2
+        exit 1
+    fi
+    perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV or die "cannot run @ARGV: $!\n"' \
+        sh "$(git rev-parse --show-toplevel)/scripts/test-make-fixtures.sh"
 fi
 
-# Non-interactive shells (GUI git clients, editors, agents) do not read ~/.zshrc.
+# The same shells may lack cargo too.
 { command -v cargo && command -v cargo-nextest; } >/dev/null || PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
 if ! command -v cargo >/dev/null; then
     echo "Error: cargo not found in PATH (install rustup)." >&2

@@ -1611,7 +1611,7 @@ expect "rule scripts: every name inside \$(( )) is written \${name:?}" 0 $?
 # This records the assumption about the shell: ${name:?} stops a script with an error status.
 sh -c 'set -u; a=$(( ${never_set_name:?} + 1 )); exit 0' 2>/dev/null
 [ $? -ne 0 ]; expect "rule scripts: \${name:?} unset stops with an error status" 0 $?
-# A run that stops before its end fails, in each of the three script tests. On macOS, sh is bash
+# A run that stops before its end fails, in each of the four script tests. On macOS, sh is bash
 # 3.2. It ends a script with exit status 0 when set -u stops it inside $(( )). The exit trap of
 # each suite turns that into exit 2. Each suite's own lines run here in a small script: its
 # reached_end=no, its on_exit and its trap line, then a body that stops early or reaches the end.
@@ -1626,7 +1626,7 @@ exit_case() { # exit_case <suite> <body>: prints the exit status, and "kept" if 
     if [ -d "$work/ec" ]; then echo "$r kept"; else echo "$r"; fi
 }
 grid_bad=0; grid_n=0
-for es in test-scripts.sh test-cleanup.sh test-hooks.sh; do
+for es in test-scripts.sh test-cleanup.sh test-hooks.sh test-make-fixtures.sh; do
     for eb in 'exit 0' 'exit 1' 'failed=0; reached_end=yes; [ "$failed" -eq 0 ]' \
               'failed=1; reached_end=yes; [ "$failed" -eq 0 ]'; do
         grid_n=$((grid_n + 1))
@@ -1637,11 +1637,11 @@ for es in test-scripts.sh test-cleanup.sh test-hooks.sh; do
         fi
     done
 done
-[ "$grid_bad" -eq 0 ] && [ "$grid_n" -eq 12 ]
-expect "exit trap: 12 cases, a stop before the end fails" 0 $?
+[ "$grid_bad" -eq 0 ] && [ "$grid_n" -eq 16 ]
+expect "exit trap: 16 cases, a stop before the end fails" 0 $?
 # Each suite sets reached_end=yes once, on the line before its last line, defines on_exit once
 # and has one trap, on_exit. A line that starts with a trap after spaces or tabs counts as a trap.
-for es in test-scripts.sh test-cleanup.sh test-hooks.sh; do
+for es in test-scripts.sh test-cleanup.sh test-hooks.sh test-make-fixtures.sh; do
     [ "$(tail -n 2 "$src/$es" | head -n 1)" = reached_end=yes ] &&
         [ "$(grep -cx 'reached_end=yes' "$src/$es")" = 1 ] &&
         [ "$(grep -cx 'reached_end=no' "$src/$es")" = 1 ] &&
@@ -1650,6 +1650,61 @@ for es in test-scripts.sh test-cleanup.sh test-hooks.sh; do
         [ "$(grep -c '^trap on_exit EXIT$' "$src/$es")" = 1 ]
     expect "exit trap: $es reaches reached_end=yes last, one trap" 0 $?
 done
+# Isolation: a hook runs each suite with GIT_INDEX_FILE, and maybe GIT_DIR and GIT_WORK_TREE,
+# set for the real repository. Each suite's own unset line runs here in a small script, with those
+# three pointing at a decoy repository. Then the script makes a throw-away repository and stages a
+# file, as the suites do. The decoy must stay as it was, and the file must be staged in the
+# throw-away repository. The unset line must also come before the suite's first git command.
+iso_case() { # iso_case <suite>: true when its isolation keeps git off the decoy
+    i=$work/iso; rm -rf "$i"; mkdir -p "$i/decoy" "$i/fresh"
+    git -C "$i/decoy" init -q && echo decoy > "$i/decoy/d" && git -C "$i/decoy" add d || return 1
+    before=$(cksum < "$i/decoy/.git/index")
+    { echo 'set -u'; grep '^[^#]*GIT_.*unset' "$src/$1"
+      echo "cd '$i/fresh' && git init -q && echo f > f && git add f"; } > "$i.sh"
+    env HOME="$i" XDG_CONFIG_HOME="$i" GIT_DIR="$i/decoy/.git" GIT_INDEX_FILE="$i/decoy/.git/index" \
+        GIT_WORK_TREE="$i/decoy" sh "$i.sh" > /dev/null 2>&1
+    [ "$(cksum < "$i/decoy/.git/index")" = "$before" ] &&
+        [ "$(git -C "$i/decoy" ls-files)" = d ] && [ "$(git -C "$i/fresh" ls-files)" = f ] || return 1
+    il=$(grep -n '^[^#]*GIT_.*unset' "$src/$1" | head -n 1 | cut -d: -f1)
+    gl=$(grep -nE '^[^#]*(^|[;&|({[:space:]])git [a-z-]' "$src/$1" | head -n 1 | cut -d: -f1)
+    [ -n "$il" ] && [ -n "$gl" ] && [ "$il" -lt "$gl" ]
+}
+for es in test-scripts.sh test-cleanup.sh test-hooks.sh test-make-fixtures.sh; do
+    iso_case "$es"
+    expect "isolation: $es unsets GIT_* before its first git command" 0 $?
+done
+# The guard of the signal checks in test-make-fixtures.sh: a signal ignored when that suite starts
+# makes those checks fail and say so; they never pass. The suite's own lines (ok, bad, check,
+# ignored, sigcheck) run here in a small script, once with USR1 ignored and once without.
+sig_guard() { # sig_guard <trap line or empty>: prints the FAIL lines, then "<passed> <failed>"
+    { echo 'set -u'; echo 'passed=0; failed=0'; printf '%s\n' "$1"
+      grep -E '^(ok|bad|check|ignored)\(\) ' "$src/test-make-fixtures.sh"
+      awk '/^sigcheck\(\) \{/ { on = 1 } on { print } on && /^\}$/ { on = 0 }' \
+          "$src/test-make-fixtures.sh"
+      echo 'sigcheck USR1 probe true'; echo 'echo "$passed $failed"'; } > "$work/sig_guard.sh"
+    sh "$work/sig_guard.sh" 2>&1
+}
+sg=$(sig_guard "trap '' USR1")
+[ "$(printf '%s\n' "$sg" | tail -n 1)" = "0 1" ] &&
+    printf '%s\n' "$sg" | grep -qx 'FAIL: probe: cannot test, USR1 was ignored when this suite started'
+expect "signal guard: a signal ignored at the start fails its check and says so" 0 $?
+[ "$(sig_guard '')" = "1 0" ]
+expect "signal guard: a signal not ignored lets its check run" 0 $?
+# The root skip in test-make-fixtures.sh: as root, its two checks of an OUT it cannot read are
+# skipped with a note; otherwise they run. The suite's own block runs here, from its comment to
+# its fi, with a stub id first in PATH and stubs for run and check.
+root_skip() { # root_skip <uid>: prints the note and one "check" line per check that ran
+    rs=$work/root_skip; rm -rf "$rs"; mkdir -p "$rs/bin" "$rs/work"
+    printf '#!/bin/sh\necho %s\n' "$1" > "$rs/bin/id"; chmod +x "$rs/bin/id"
+    { echo 'set -u'; echo "work='$rs/work'"; echo 'run() { rc=2; }; check() { echo "check"; }'
+      awk '/^# An OUT it cannot list/ { on = 1 } on { print } on && /^fi$/ { exit }' \
+          "$src/test-make-fixtures.sh"; } > "$rs.sh"
+    PATH="$rs/bin:$PATH" sh "$rs.sh" 2>&1
+}
+[ "$(root_skip 501)" = "$(printf 'check\ncheck')" ]
+expect "root skip: as another user, the two checks of an OUT it cannot read run" 0 $?
+[ "$(root_skip 0)" = "note: 2 checks of an OUT it cannot read skipped: root reads every folder" ]
+expect "root skip: as root, they are skipped with a note" 0 $?
 # The summary runs them: the line before the summary line is the call. A run cannot see its own
 # summary, so this reads the script.
 awk '/^echo "scripts tests:/ { print prev } { prev = $0 }' "$src/test-scripts.sh" |

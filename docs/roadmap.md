@@ -48,19 +48,70 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
   - revocation without a query per signature (R49);
   - no `--yes` or `--expect`;
   - `scripts/cleanup.sh` removes its safe leftovers without asking.
-- [ ] 0.3 Fixture generator `scripts/make-fixtures.sh` (Homebrew `openssl@3`): test CA, signers,
-  simple `.p7m`/`.p7s`, a test TSA and its RFC 3161 tokens (`openssl ts`). Synthetic identities
-  only. Private keys are never committed: they are generated at test time or kept in `target/`.
-  The `.tsd` fixture is made by Rust test helpers, as `docs/design.md` says, not by this script
-  (owner's decision, 2026-11-28).
+- [ ] 0.3 Fixture generator `scripts/make-fixtures.sh` (Homebrew `openssl@3`, OpenSSL 3.2 or later):
+  test CA, signers, simple `.p7m`/`.p7s`, a test TSA and its RFC 3161 tokens (`openssl ts`).
+  Synthetic identities only: `Mario Rossi Test` and `Maria Rossi Test`. Private keys are never
+  committed. The script makes them in a private temporary folder and removes them at exit; they are
+  never kept, not even in `target/`. Its output is committed in `tests/fixtures/`: the signed text
+  and eight DER files, no key. Its tests run in the pre-commit hook when `scripts/` or `.githooks/`
+  change, and in the macOS and Linux jobs of CI. Without OpenSSL 3.2 the hook refuses the commit and
+  says what is missing (owner's decision, 2026-12-07). The script and its tests find `openssl@3`
+  through `brew`. A hook started without `brew` in PATH, as from a GUI git client, an editor or an
+  agent, first adds `/opt/homebrew/bin` and `/usr/local/bin` to PATH. git runs its hooks with PIPE
+  ignored, so the hook starts the tests through `perl`, which sets PIPE back to its default action;
+  without a `perl` that runs, it refuses the commit and names it. The `.tsd` fixture is made by Rust
+  test helpers, as `docs/design.md` says, not by this script (owner's decision, 2026-11-28).
+  - Known limits:
+    - the Windows job does not run the tests. Their checks of folder and key file modes
+      (`drwx------`, `-rw-------`) assume POSIX modes, which NTFS does not have; nobody ran them on
+      Windows. The pre-commit hook still runs them on Windows when `scripts/` or `.githooks/`
+      change, so a commit of those files from Windows is likely to be refused;
+    - Ctrl-C reaches the whole process group, `mktemp` too. It can stop `mktemp` after `mktemp` made
+      its folder but before it printed the name. That empty folder then stays, in `TMPDIR` or in
+      OUT;
+    - the script traps HUP, INT, QUIT, ABRT, ALRM, PIPE, TERM, USR1 and USR2. KILL cannot be
+      trapped. After one, the keys stay in `TMPDIR`. A KILL while the files go into OUT also leaves
+      there the stage folder (`.make-fixtures.XXXXXX`) and the files already linked;
+    - STOP cannot be trapped either, but it only pauses the run;
+    - fault, resource and profiling signals (such as SEGV, XCPU and PROF) are not trapped: no one
+      sends them to stop a run;
+    - a second signal before the first command of `finish` can cut the cleanup short; no test can
+      time that;
+    - another program can make a missing folder for OUT between the script's check for it and its
+      `mkdir`. That folder then counts as made by the script: after a failure it is removed, if
+      empty;
+    - the run counts as made only when `done=yes` is set. A signal between that and the first
+      command of `finish` still gives exit 2, but the nine files stay. No test covers that window;
+    - the suite chooses its own OpenSSL as the script does, and no test checks that choice. A wrong
+      choice makes the suite stop with exit 2; it never makes it pass;
+    - the suite fails when it starts with a signal ignored that the script traps: from a
+      background job (`&`), or from a harness that ignores INT or QUIT. The hook then refuses the
+      commit, and the failures say "cannot test". git ignores PIPE in its hooks: the hook sets PIPE
+      back to its default action before it starts the suite, so only the other signals count here;
+    - the refusal of a newline reads OUT as given: with a relative OUT, a newline at the end of
+      the current folder's name is not refused. The run works, and after a failure the folders it
+      made are still removed;
+    - an OUT that holds only files whose names are newlines counts as empty. The nine files are
+      added beside them, and nothing is replaced;
+    - the `|| exit 1` after each `made:` line has no test. Only a print that fails before a later
+      one works would show it, and no test can make that;
+    - the drop of the slashes at the end of OUT is tested with one slash only. A script that
+      dropped only one would print `//` in the `made:` lines of an OUT given with two; nothing else
+      changes, and no test shows it;
+    - an `openssl` found through a relative entry of PATH is looked up again after the script
+      enters its private folder. Another `openssl` may then run, without the version check; the
+      run fails or uses it. Give `OPENSSL` as a path to avoid it.
+
+  The other decisions are in 0.4, dated 2026-12-07.
   - Done when:
     - the script makes a test CA, signers, a `.p7m`, and a `.p7s` beside the file it signs;
     - it makes a test TSA and a time-stamp token for a signed file;
     - its tests were written first;
     - `openssl cms -verify` accepts each `.p7m` and `.p7s` it makes, the `.p7s` with its file;
     - `openssl ts -verify` accepts each token it makes;
-    - every identity it writes is synthetic: `Mario Rossi Test`, `example.com`, invalid codici
-      fiscali;
+    - every identity it writes is synthetic: `Mario Rossi Test`, `Maria Rossi Test`,
+      `example.com`, invalid codici fiscali;
+    - the nine files it makes are committed in `tests/fixtures/`, with no key;
     - no private key is in the tree, and `check-public.sh` passes;
     - each of its rules was broken on a copy, and a test failed.
 - [x] 0.4 Writing guide (`docs/writing.md`). Texts answer the reader's questions, with the
@@ -97,6 +148,20 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       left empty becomes `document`. Each forbidden character becomes `_`, and invalid UTF-8 gives
       one `_` for each invalid part. `CON .pdf`, `CONIN$` and `CONOUT$` are reserved too. The
       `(n)` of R17 goes before the extension: `_.pdf` gives `_ (1).pdf`.
+    - the fixture generator of step 0.3, decided on 2026-12-07. The answers are translated from
+      Italian. Where do the fixtures live? "Committed in tests/fixtures/": the nine files it makes,
+      never a key. Where do its tests run? "Only the macOS job + pre-commit on the Mac". The
+      question said that `ubuntu-latest` had OpenSSL 3.0; it has 3.5. Asked again the same day:
+      "macOS and Linux". The floor stays OpenSSL 3.2. The token file: "`.tst`, token only". Does the
+      pre-commit hook run the tests? "Yes, when scripts/ changes", under the same condition as the
+      other script tests. Algorithms: "RSA 2048, P-256, SHA-256". Validity: "CA 30 years, leaves
+      20". The second fake name, `Maria Rossi Test`, is accepted. Are the keys kept? "No, removed at
+      exit". The owner also confirmed that without OpenSSL 3.2 the pre-commit hook refuses the
+      commit and says what is missing. Is the CI change committed and pushed alone first, so that
+      its run shows the red? "Yes, two commits and two pushes". `docs/design.md` listed ECDSA among
+      what the Rust test helpers make, but the script makes the ECDSA P-256 signatures. The owner
+      chose "Align the doc to the code": "Which test data do we use?" in `docs/design.md` now says
+      that the script makes them, and the Rust test helpers no longer list ECDSA.
 
   The questions these decisions opened are in "What is still open?" in `docs/design.md`. Each
   names the roadmap step that needs the answer: 1.1, 1.2, 1.4, 1.5, 1.6, 1.7, 2.4, 3.1, 3.2,

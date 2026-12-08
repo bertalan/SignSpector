@@ -106,7 +106,8 @@ the CI workflow. There is no exception for "infrastructure".
      commits).
 
    Script and hook tests: `scripts/test-scripts.sh`, `scripts/test-cleanup.sh`,
-   `scripts/test-hooks.sh`.
+   `scripts/test-hooks.sh`, `scripts/test-make-fixtures.sh` (it needs OpenSSL 3.2 or later,
+   and fails when it starts with a trapped signal ignored, as in a background job).
 
 Which model writes what? Sonnet writes routine code. Opus writes the code for cryptography and
 for R28–R34, and the rule scripts and hooks, because they protect. Reviews and audits run on
@@ -202,12 +203,12 @@ Before every commit and push:
 
 - Never commit real signed documents or anything extracted from them. Never commit names, codici
   fiscali, email addresses, phone numbers, company or office names, hostnames, IPs, credentials,
-  tokens or private keys (also test keys: fixtures generate them at test time). Never commit
-  local paths that reveal a user name (write `~` or `%USERPROFILE%` instead), nor logs or
-  reports produced on real files.
+  tokens or private keys (also test keys: the fixture generator makes them in a temporary folder and
+  removes them at exit). Never commit local paths that reveal a user name (write `~` or
+  `%USERPROFILE%` instead), nor logs or reports produced on real files.
 - Commit messages, issues and PR texts follow the same rules: they are public too.
 - Fixtures are synthetic only, with obviously fake identities (`Mario Rossi Test`,
-  `example.com`, invalid codici fiscali).
+  `Maria Rossi Test`, `example.com`, invalid codici fiscali).
 - `scripts/check-public.sh` enforces part of it. It has an allowlist of paths: a new kind of
   file needs a deliberate change there, and PR texts, notes and key files are not allowed. It
   also scans the content of files, file names, commit messages and identities. The pre-commit,

@@ -212,19 +212,91 @@ hook_commit -m "sixth";                                expect "pre-commit: past 
 # Changes to scripts/ run the script tests (stubbed here: they leave a marker).
 new_repo
 printf '#!/bin/sh\ntouch "%s/ran-$(basename "$0")"\n' "$work" > scripts/test-scripts.sh
-cp scripts/test-scripts.sh scripts/test-cleanup.sh; cp scripts/test-scripts.sh scripts/test-hooks.sh
+for t in test-cleanup.sh test-hooks.sh test-make-fixtures.sh; do cp scripts/test-scripts.sh "scripts/$t"; done
 git add scripts; rm -f "$work"/ran-*
 hook_commit -m "touch scripts";                        expect "pre-commit: commit touching scripts allowed" 0 $?
-[ -f "$work/ran-test-scripts.sh" ] && [ -f "$work/ran-test-cleanup.sh" ] && [ -f "$work/ran-test-hooks.sh" ]
+[ -f "$work/ran-test-scripts.sh" ] && [ -f "$work/ran-test-cleanup.sh" ] && [ -f "$work/ran-test-hooks.sh" ] &&
+    [ -f "$work/ran-test-make-fixtures.sh" ]
 expect "pre-commit: all script tests run when scripts change" 0 $?
 rm -f "$work"/ran-*
+# GUI git clients, editors and agents may start the hook without Homebrew's folders in PATH.
+# The fixture tests find openssl@3 through brew, so the hook adds those folders before the
+# script tests. The stub records the PATH that the fixture tests see.
+# nobrew_path <PATH>: the PATH of that hook run. $work/cargo-stub comes first. Entries that hold
+# a brew go, and so do /opt/homebrew/bin and /usr/local/bin, so that neither "sees" check can
+# pass because the folder was there already; empty entries go too. The rest stays, in order: git
+# is found on every system (Git for Windows keeps it in /mingw64/bin and /cmd, not /usr/bin).
+nobrew_path() (
+    set -f; IFS=:; np=$work/cargo-stub
+    for e in $1; do
+        case $e in ''|/opt/homebrew/bin|/opt/homebrew/bin/|/usr/local/bin|/usr/local/bin/) continue ;; esac
+        if [ -x "$e/brew" ]; then continue; fi
+        np=$np:$e
+    done
+    printf '%s\n' "$np"
+)
+mkdir -p "$work/brew-stub" "$work/win/mingw64/bin" "$work/win/cmd"
+printf '#!/bin/sh\nexit 0\n' > "$work/brew-stub/brew"; chmod +x "$work/brew-stub/brew"
+got=$(nobrew_path "$work/win/mingw64/bin:$work/win/cmd::$work/brew-stub:/opt/homebrew/bin:/usr/local/bin/:/usr/bin")
+[ "$got" = "$work/cargo-stub:$work/win/mingw64/bin:$work/win/cmd:/usr/bin" ]
+expect "PATH without brew: the other entries stay, in order (Git for Windows: /mingw64/bin, /cmd)" 0 $?
+tp=$(nobrew_path "$work/brew-stub:/opt/homebrew/bin:/usr/local/bin:$PATH")
+(PATH=$tp; ! command -v brew && command -v git) >/dev/null
+expect "PATH without brew: the hook run below finds git and no brew" 0 $?
+case ":$tp:" in *:/opt/homebrew/bin:*|*:/usr/local/bin:*) r=1 ;; *) r=0 ;; esac
+expect "PATH without brew: the hook run below has neither Homebrew folder" 0 $r
+cp scripts/test-make-fixtures.sh "$work/marker-stub"
+printf '#!/bin/sh\nprintf "%%s\\n" "$PATH" > "%s/path-seen"\n' "$work" > scripts/test-make-fixtures.sh
+git add scripts
+PATH=$tp sh .githooks/pre-commit >/dev/null 2>&1
+expect "pre-commit without brew in PATH: allowed" 0 $?
+case ":$(cat "$work/path-seen" 2>/dev/null):" in *:/opt/homebrew/bin:*) r=0 ;; *) r=1 ;; esac
+expect "pre-commit without brew in PATH: the fixture tests see /opt/homebrew/bin" 0 $r
+case ":$(cat "$work/path-seen" 2>/dev/null):" in *:/usr/local/bin:*) r=0 ;; *) r=1 ;; esac
+expect "pre-commit without brew in PATH: the fixture tests see /usr/local/bin (Intel Macs)" 0 $r
+cp "$work/marker-stub" scripts/test-make-fixtures.sh; git add scripts
+rm -f "$work"/ran-* "$work/path-seen"
 echo "# note" >> .githooks/commit-msg; git add .githooks
 hook_commit -m "touch hooks";                          expect "pre-commit: commit touching hooks allowed" 0 $?
 [ -f "$work/ran-test-scripts.sh" ];                    expect "pre-commit: script tests run when hooks change" 0 $?
+[ -f "$work/ran-test-make-fixtures.sh" ];              expect "pre-commit: fixture tests run when hooks change" 0 $?
 rm -f "$work"/ran-*
 echo z > docs/z2.md; git add docs
 hook_commit -m "docs only"
 [ ! -e "$work/ran-test-scripts.sh" ];                  expect "pre-commit: no script tests for other changes" 0 $?
+[ ! -e "$work/ran-test-make-fixtures.sh" ];            expect "pre-commit: no fixture tests for other changes" 0 $?
+# The real fixture tests on a machine without OpenSSL 3.2: they cannot run, so the commit is
+# refused, and the message says what is missing. A skip would let a change pass unchecked.
+cp "$top/scripts/test-make-fixtures.sh" scripts/; git add scripts
+err=$(OPENSSL="$work/no-openssl" PATH="$work/cargo-stub:$PATH" sh .githooks/pre-commit 2>&1 >/dev/null)
+refused "pre-commit: fixture tests without OpenSSL 3.2 refused" $?
+case $err in *"OpenSSL 3.2 or later is needed"*) r=0 ;; *) r=1 ;; esac
+expect "pre-commit: without OpenSSL 3.2 the message names it" 0 $r
+(OPENSSL="$work/no-openssl"; export OPENSSL; hook_commit -m "no openssl")
+expect "pre-commit: commit without OpenSSL 3.2 refused" 1 $?
+
+# git runs its hooks with PIPE ignored, and a sh cannot reset a signal ignored on entry. The
+# fixture tests fail when PIPE starts ignored, so the hook must start them with PIPE at its
+# default action. Checked through a real git commit: the stub records the exit status of a
+# child sh that sends itself PIPE (above 128 when PIPE killed it, 0 when it was ignored).
+new_repo
+printf '#!/bin/sh\ntouch "%s/ran-$(basename "$0")"\n' "$work" > scripts/test-scripts.sh
+for t in test-cleanup.sh test-hooks.sh; do cp scripts/test-scripts.sh "scripts/$t"; done
+printf '#!/bin/sh\nsh -c '"'"'kill -PIPE $$; exit 0'"'"' 2>/dev/null; echo $? > "%s/pipe-status"\n' "$work" \
+    > scripts/test-make-fixtures.sh
+git add scripts; rm -f "$work/pipe-status"
+hook_commit -m "touch scripts";                        expect "pre-commit through git commit: allowed" 0 $?
+[ "$(cat "$work/pipe-status" 2>/dev/null || echo none)" -gt 128 ] 2>/dev/null
+expect "pre-commit through git commit: the fixture tests start with PIPE at its default action" 0 $?
+# perl restores PIPE. A hook without a perl that runs refuses the commit and names perl.
+mkdir -p "$work/perl-stub"; printf '#!/bin/sh\nexit 127\n' > "$work/perl-stub/perl"
+chmod +x "$work/perl-stub/perl"
+echo "# note" >> scripts/test-scripts.sh; git add scripts
+err=$(PATH="$work/perl-stub:$work/cargo-stub:$PATH" sh .githooks/pre-commit 2>&1 >/dev/null)
+refused "pre-commit without a perl that runs: refused" $?
+case $err in *"Error: "*perl*) r=0 ;; *) r=1 ;; esac
+expect "pre-commit without a perl that runs: the message names perl" 0 $r
+rm -f "$work"/ran-* "$work/pipe-status"
 
 # --- commit-msg --------------------------------------------------------------------------------
 new_repo

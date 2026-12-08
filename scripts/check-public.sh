@@ -32,7 +32,8 @@ allowed='^(LICENSE|(README|CLAUDE|CHANGELOG|CONTRIBUTING|SECURITY)\.md|Cargo\.(t
 allowed="$allowed"'|\.git(ignore|attributes)|\.githooks/[a-z-]+|\.cargo/config\.toml|\.config/nextest\.toml'
 allowed="$allowed"'|\.github/[A-Za-z0-9_/-]+\.ya?ml|\.claude/agents/[a-z0-9-]+\.md|scripts/[a-z0-9-]+\.sh'
 allowed="$allowed"'|src/[A-Za-z0-9_/]+\.rs|tests/[a-z0-9_]+\.rs|tests/fixtures/[A-Za-z0-9_./-]+|docs/(audits/)?[a-z0-9-]+\.md)$'
-# Key material is never committed, not even test keys (fixtures generate them at test time).
+# Key material is never committed, not even test keys (the fixture generator makes them in a
+# temporary folder and removes them at exit).
 denied='\.(p12|pfx|key|pem)$'
 
 # 2. Content that must never appear. [x] brackets keep this file from matching itself.
