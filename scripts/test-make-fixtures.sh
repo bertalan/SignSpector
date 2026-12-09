@@ -491,14 +491,26 @@ for ut in $shells; do
 done
 ut=sh
 
-# Standard output closed: the made: lines cannot be printed, so the run fails. Exit 2, OUT not
-# made, and no made: line in standard error for a file it then removed. Under each shell.
+# Standard output or standard error closed: refused at the start, before any key is made. A
+# file the script opens could otherwise get that descriptor, and a line meant for it would go
+# into the file. With standard output closed, the old check of a late failure failed under dash
+# in the Linux job of CI (run 48192708764), while it passed on macOS.
+# Standard output closed: exit 2, the message says the made: lines cannot be printed, OUT not
+# made, no made: line in standard error. Standard error closed: exit 2, OUT not made, no made:
+# line. Under each shell.
 for ut in $shells; do
     sc=closed-$ut; mkdir -p "$work/$sc/cwd" "$work/$sc/tmp" "$work/$sc/home"
+    wrapper "$work/$sc/bin/openssl" "" ""
     (cd "$work/$sc/cwd" && env HOME="$work/$sc/home" TMPDIR="$work/$sc/tmp" \
-        OPENSSL_CONF="$work/no-such.cnf" OPENSSL="$work/bin/openssl" \
+        OPENSSL_CONF="$work/no-such.cnf" OPENSSL="$work/$sc/bin/openssl" \
         "$ut" "$src/make-fixtures.sh" "$work/$sc/out" >&- 2> "$work/$sc/stderr"); rc=$?
-    check "$ut, standard output closed: exit 2, OUT not made, no made: line" '[ "$rc" -eq 2 ] && [ ! -e "$work/$sc/out" ] && grep -q "cannot print" "$work/$sc/stderr" && ! grep -q "made:" "$work/$sc/stderr"'
+    check "$ut, standard output closed: exit 2, refused before any key, OUT not made, no made: line" '[ "$rc" -eq 2 ] && [ ! -e "$work/$sc/out" ] && grep -q "standard output is closed: cannot print" "$work/$sc/stderr" && ! grep -q "made:" "$work/$sc/stderr" && ! grep -q genpkey "$work/$sc/bin/openssl.log" 2>/dev/null'
+    se=closed2-$ut; mkdir -p "$work/$se/cwd" "$work/$se/tmp" "$work/$se/home"
+    wrapper "$work/$se/bin/openssl" "" ""
+    (cd "$work/$se/cwd" && env HOME="$work/$se/home" TMPDIR="$work/$se/tmp" \
+        OPENSSL_CONF="$work/no-such.cnf" OPENSSL="$work/$se/bin/openssl" \
+        "$ut" "$src/make-fixtures.sh" "$work/$se/out" > "$work/$se/stdout" 2>&-); rc=$?
+    check "$ut, standard error closed: exit 2, refused before any key, OUT not made, no made: line" '[ "$rc" -eq 2 ] && [ ! -e "$work/$se/out" ] && ! grep -q "made:" "$work/$se/stdout" && ! grep -q genpkey "$work/$se/bin/openssl.log" 2>/dev/null'
 done
 ut=sh
 

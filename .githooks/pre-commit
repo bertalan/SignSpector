@@ -21,15 +21,9 @@ if git diff --cached --name-only | grep -Eq '^(scripts|\.githooks)/'; then
     sh "$(git rev-parse --show-toplevel)/scripts/test-cleanup.sh"
     sh "$(git rev-parse --show-toplevel)/scripts/test-hooks.sh"
     # Needs OpenSSL 3.2 or later. Without it the run fails and names what is missing: no skip.
-    # git runs this hook with PIPE ignored, and a sh cannot reset a signal ignored on entry. The
-    # fixture tests fail when PIPE starts ignored, so perl sets it back to its default action and
-    # then starts them. perl comes with macOS, most Linux systems and Git for Windows.
-    if ! perl -e 1 2>/dev/null; then
-        echo "Error: perl not found in PATH: the hook needs it to start the fixture tests with PIPE at its default action." >&2
-        exit 1
-    fi
-    perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV or die "cannot run @ARGV: $!\n"' \
-        sh "$(git rev-parse --show-toplevel)/scripts/test-make-fixtures.sh"
+    # git runs this hook with PIPE ignored: run-fixture-tests.sh starts the fixture tests with
+    # PIPE at its default action, through perl. CI starts them the same way.
+    sh "$(git rev-parse --show-toplevel)/scripts/run-fixture-tests.sh"
 fi
 
 # The same shells may lack cargo too.

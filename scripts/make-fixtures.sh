@@ -20,7 +20,8 @@
 # check runs with OPENSSL_CONF=/dev/null, and every later call with its own openssl.cnf.
 # OUT must be on a file system with hard links: the files go into OUT with ln.
 # Exit 0 made, 2 cannot make (usage, OUT not empty or not readable, TMPDIR is OUT, OpenSSL
-# missing or too old, a failed step, a private folder that cannot be removed).
+# missing or too old, a failed step, a private folder that cannot be removed, standard output
+# or standard error closed).
 # OUT is made only after every OpenSSL step has worked. On failure or a signal, nothing it wrote
 # stays: its files in OUT are removed, and so are the folders it made for OUT, if empty. It traps
 # HUP INT QUIT ABRT ALRM PIPE TERM USR1 USR2: the signals a person or a program sends to stop a
@@ -43,6 +44,10 @@
 set -u
 
 cannot() { printf 'Error: cannot make the fixtures: %s\n' "$1" >&2; exit 2; }
+# Standard error and standard output must be open. A file the script opens could otherwise get
+# the closed descriptor, and an error or a made: line would go into that file.
+(exec 3>&2) || exit 2 # standard error closed: no message can be shown
+(exec 3>&1) 2> /dev/null || cannot "standard output is closed: cannot print what it made"
 
 [ "$#" -eq 1 ] && [ -n "$1" ] || { printf 'usage: %s OUT\n' "$0" >&2; exit 2; }
 # A . or .. folder name would stop the walk in finish that removes the folders made for OUT. A

@@ -41,7 +41,7 @@ new_repo() {
     mkdir -p "$work/r" && cd "$work/r" || exit 2
     git init -q -b main
     mkdir -p scripts .githooks docs/audits
-    cp "$top/scripts/check-public.sh" "$top/scripts/audit-status.sh" scripts/
+    cp "$top/scripts/check-public.sh" "$top/scripts/audit-status.sh" "$top/scripts/run-fixture-tests.sh" scripts/
     cp "$top/.githooks/pre-push" "$top/.githooks/commit-msg" "$top/.githooks/pre-commit" .githooks/
     echo audit > docs/audits/0001.md
     git add -A && git commit -qm initial

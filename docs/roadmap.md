@@ -57,10 +57,11 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
   change, and in the macOS and Linux jobs of CI. Without OpenSSL 3.2 the hook refuses the commit and
   says what is missing (owner's decision, 2026-12-07). The script and its tests find `openssl@3`
   through `brew`. A hook started without `brew` in PATH, as from a GUI git client, an editor or an
-  agent, first adds `/opt/homebrew/bin` and `/usr/local/bin` to PATH. git runs its hooks with PIPE
-  ignored, so the hook starts the tests through `perl`, which sets PIPE back to its default action;
-  without a `perl` that runs, it refuses the commit and names it. The `.tsd` fixture is made by Rust
-  test helpers, as `docs/design.md` says, not by this script (owner's decision, 2026-11-28).
+  agent, first adds `/opt/homebrew/bin` and `/usr/local/bin` to PATH. git runs its hooks, and GitHub
+  Actions its steps, with PIPE ignored. So the hook and CI start the tests through
+  `scripts/run-fixture-tests.sh`, which sets PIPE back to its default action with `perl`; without a
+  `perl` that runs, it stops with exit 2 and names it. The `.tsd` fixture is made by Rust test
+  helpers, as `docs/design.md` says, not by this script (owner's decision, 2026-11-28).
   - Known limits:
     - the Windows job does not run the tests. Their checks of folder and key file modes
       (`drwx------`, `-rw-------`) assume POSIX modes, which NTFS does not have; nobody ran them on
@@ -84,10 +85,11 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       command of `finish` still gives exit 2, but the nine files stay. No test covers that window;
     - the suite chooses its own OpenSSL as the script does, and no test checks that choice. A wrong
       choice makes the suite stop with exit 2; it never makes it pass;
-    - the suite fails when it starts with a signal ignored that the script traps: from a
-      background job (`&`), or from a harness that ignores INT or QUIT. The hook then refuses the
-      commit, and the failures say "cannot test". git ignores PIPE in its hooks: the hook sets PIPE
-      back to its default action before it starts the suite, so only the other signals count here;
+    - the suite fails when it starts with a signal ignored that the script traps: from a background
+      job (`&`), or from a harness that ignores INT or QUIT. The hook then refuses the commit, and
+      the failures say "cannot test". git ignores PIPE in its hooks, and GitHub Actions in its
+      steps: `scripts/run-fixture-tests.sh` sets PIPE back to its default action before it starts
+      the suite, so only the other signals count here;
     - the refusal of a newline reads OUT as given: with a relative OUT, a newline at the end of
       the current folder's name is not refused. The run works, and after a failure the folders it
       made are still removed;

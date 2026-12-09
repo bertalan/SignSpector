@@ -1705,6 +1705,27 @@ root_skip() { # root_skip <uid>: prints the note and one "check" line per check 
 expect "root skip: as another user, the two checks of an OUT it cannot read run" 0 $?
 [ "$(root_skip 0)" = "note: 2 checks of an OUT it cannot read skipped: root reads every folder" ]
 expect "root skip: as root, they are skipped with a note" 0 $?
+# scripts/run-fixture-tests.sh starts the fixture tests with PIPE at its default action. git
+# starts its hooks, and GitHub Actions its steps, with PIPE ignored; a sh cannot reset a signal
+# ignored on entry, and those tests fail when PIPE starts ignored. The hook and CI use it. Here
+# a stub stands for the tests: it records the exit status of a child sh that sends itself PIPE
+# (above 128 when PIPE killed it), and exits 7.
+rf=$work/run-fixture; mkdir -p "$rf/bin"
+cp "$src/run-fixture-tests.sh" "$rf/" 2>/dev/null
+printf '#!/bin/sh\nsh -c '"'"'kill -PIPE $$; exit 0'"'"' 2>/dev/null; echo $? > "%s/pipe-status"; exit 7\n' "$rf" \
+    > "$rf/test-make-fixtures.sh"
+(trap '' PIPE; sh "$rf/run-fixture-tests.sh" >/dev/null 2>&1); r=$?
+[ "$r" -eq 7 ] && [ "$(cat "$rf/pipe-status" 2>/dev/null || echo 0)" -gt 128 ]
+expect "run-fixture-tests.sh: started with PIPE ignored, the tests start with PIPE at its default action; their exit status is its own" 0 $?
+printf '#!/bin/sh\nexit 127\n' > "$rf/bin/perl"; chmod +x "$rf/bin/perl"
+err=$(PATH="$rf/bin:$PATH" sh "$rf/run-fixture-tests.sh" 2>&1 >/dev/null); r=$?
+[ "$r" -eq 2 ] && case $err in "Error: "*perl*) true ;; *) false ;; esac
+expect "run-fixture-tests.sh: without a perl that runs, exit 2 and the message names perl" 0 $?
+# CI starts the fixture tests through it, and never directly.
+ci=$src/../.github/workflows/ci.yml
+step=$(awk '/- name: Tests of the fixture generator/ { f = 1; next } f && /run:/ { sub(/^ *run: */, ""); print; exit }' "$ci")
+[ "$step" = "sh scripts/run-fixture-tests.sh" ] && ! grep -q 'scripts/test-make-fixtures\.sh' "$ci"
+expect "ci.yml: the fixture generator step runs scripts/run-fixture-tests.sh" 0 $?
 # The summary runs them: the line before the summary line is the call. A run cannot see its own
 # summary, so this reads the script.
 awk '/^echo "scripts tests:/ { print prev } { prev = $0 }' "$src/test-scripts.sh" |
