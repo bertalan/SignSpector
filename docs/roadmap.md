@@ -61,7 +61,8 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
   Actions its steps, with PIPE ignored. So the hook and CI start the tests through
   `scripts/run-fixture-tests.sh`, which sets PIPE back to its default action with `perl`; without a
   `perl` that runs, it stops with exit 2 and names it. The `.tsd` fixture is made by Rust test
-  helpers, as `docs/design.md` says, not by this script (owner's decision, 2026-11-28).
+  helpers, as `docs/design.md` says, not by this script (owner's decision, 2026-11-28). Roadmap
+  0.4 records the owner's other decisions on this step, with their dates.
   - Known limits:
     - the Windows job does not run the tests. Their checks of folder and key file modes
       (`drwx------`, `-rw-------`) assume POSIX modes, which NTFS does not have; nobody ran them on
@@ -102,9 +103,10 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       changes, and no test shows it;
     - an `openssl` found through a relative entry of PATH is looked up again after the script
       enters its private folder. Another `openssl` may then run, without the version check; the
-      run fails or uses it. Give `OPENSSL` as a path to avoid it.
-
-  The other decisions are in 0.4, dated 2026-12-07.
+      run fails or uses it. Give `OPENSSL` as a path to avoid it;
+    - on Windows only, the 3 hook checks of a PATH without `openssl` are skipped with a note. They
+      need symbolic links, and Git for Windows copies files instead. The macOS and Linux jobs run
+      them, and there a skip counts as a failure. The owner confirmed this limit on 2026-12-09.
   - Done when:
     - the script makes a test CA, signers, a `.p7m`, and a `.p7s` beside the file it signs;
     - it makes a test TSA and a time-stamp token for a signed file;
@@ -115,7 +117,14 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       `example.com`, invalid codici fiscali;
     - the nine files it makes are committed in `tests/fixtures/`, with no key;
     - no private key is in the tree, and `check-public.sh` passes;
-    - each of its rules was broken on a copy, and a test failed.
+    - `check-public.sh` detects a private key in DER form too, with a test (owner's decision,
+      2026-12-08);
+    - the pre-commit hook runs the generator tests when `tests/fixtures/` changes, with a test
+      (owner's decision, 2026-12-08);
+    - "Which test data do we use?" in `docs/design.md` lists not-yet-valid certificates (owner's
+      decision, 2026-12-08);
+    - each of its rules was broken on a copy, and a test failed. A summary file of these breakages,
+      committed with no local path, is the evidence (owner's decision, 2026-12-08).
 - [x] 0.4 Writing guide (`docs/writing.md`). Texts answer the reader's questions, with the
   answer first and short sentences. Code and commands stay verbatim. Texts use no machine-made
   patterns (after Wikipedia's "Signs of AI writing"). Rewrite README, design, roadmap,
@@ -164,6 +173,31 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       what the Rust test helpers make, but the script makes the ECDSA P-256 signatures. The owner
       chose "Align the doc to the code": "Which test data do we use?" in `docs/design.md` now says
       that the script makes them, and the Rust test helpers no longer list ECDSA.
+    - review findings on step 0.3, decided on 2026-12-08. The owner chose the "Hybrid rule":
+      "Bugs and missing tests that touch private keys, personal data, files written outside OUT,
+      or the hooks are always fixed and tested. Rare edge cases of the developer script with none
+      of those risks are listed as known limits in roadmap 0.3, with no test." On 2026-12-09 the
+      owner decided that the rule goes into `CLAUDE.md` and into the reviewer prompt. The same
+      day the owner set its scope: "Tutti gli script di sviluppo", every developer script, in
+      every step. A known limit goes into the roadmap step that finds it;
+    - the fixtures commit of step 0.3, decided on 2026-12-08. `check-public.sh` detects DER
+      private keys too. The pre-commit hook runs the generator tests when `tests/fixtures/`
+      changes. Not-yet-valid certificates go into "Which test data do we use?" in
+      `docs/design.md`. The evidence of the breakages on copies is kept as a summary file. All
+      four come in the fixtures commit;
+    - closed standard output and standard error, decided on 2026-12-09. `scripts/make-fixtures.sh`
+      still refuses them, though audit 0016 (F1) found that the refusal did not fix the red Linux
+      job. With standard output closed, `openssl` could open a private key file on descriptor 1,
+      and text meant for the screen would go into it;
+    - the 3 hook checks of a PATH without `openssl`, decided on 2026-12-09: "Limite noto solo
+      Windows". They are skipped on Windows only, as a known limit in 0.3. Outside Windows a skip
+      makes the suite fail;
+    - moved points, decided on 2026-12-09. Points moved after the third minor round may pass over
+      an unplanned fix commit of the same PR. They then go to the next planned commit (audit
+      0016, F3);
+    - where the answers on portable names (R32, R34), given on 2026-12-07, are committed,
+      decided on 2026-12-09: separately in PR #6, after the fixtures commit. That commit also
+      updates "Before 1.1" in `docs/design.md`, and step 1.1, which says it waits for the owner.
 
   The questions these decisions opened are in "What is still open?" in `docs/design.md`. Each
   names the roadmap step that needs the answer: 1.1, 1.2, 1.4, 1.5, 1.6, 1.7, 2.4, 3.1, 3.2,

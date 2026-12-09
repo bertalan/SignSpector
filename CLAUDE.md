@@ -30,7 +30,8 @@ the CI workflow. There is no exception for "infrastructure".
    One exception, decided by the owner: in the "Rust" section of `audit-status.sh`, a breakage
    that shows no bug is listed, not tested. The other known limits of the rule scripts are
    listed in `docs/roadmap.md`, 0.5; the owner marked that step done with them listed. Limits
-   found later are listed in the step that finds them, from 0.6 on.
+   found later are listed in the step that finds them, from 0.6 on. Which missing tests may
+   become such limits is the "Hybrid rule" of step 5.
 5. Independent review, by a newly started `fable-reviewer` agent for every review: a different
    model, of equal or higher capability than the author's. Never resume the reviewer. The brief
    holds only:
@@ -63,7 +64,9 @@ the CI workflow. There is no exception for "infrastructure".
      in between does not restart it; the next commit starts a new count. After the third minor
      round, the minor points left move on. Those of the third round move too. No new round runs
      for them. They move to the next commit of the same PR when the author plans more commits in
-     it (owner's decision, 2026-11-24). Otherwise they move to the first commit of the next PR.
+     it (owner's decision, 2026-11-24). They may pass over an unplanned fix commit of that PR,
+     and then go to the next planned one (owner's decision, 2026-12-09). Otherwise they move to
+     the first commit of the next PR.
      A session that must end moves them earlier (see below). The verdict comment of that round
      lists them as moved. The commit they move to fixes them or writes them into the roadmap
      step that will fix them. For a point on the message of a pushed commit, that commit carries
@@ -73,6 +76,13 @@ the CI workflow. There is no exception for "infrastructure".
      test is missing when a rule of the code can be broken on a copy with every test still
      green (owner's decision, 2026-11-27). The exceptions are the ones step 4 names: the
      listed breakages of the "Rust" section, and the known limits listed in the roadmap.
+     A bug or a missing test becomes a new known limit only under the owner's "Hybrid rule".
+     It holds for every developer script, in every step. A bug or a missing test that touches
+     private keys, personal data, files written outside the script's output folder, or the
+     hooks is always fixed and tested. A bug or a missing test in a rare edge case with none
+     of those risks may instead be listed as a known limit, with no test, in the roadmap step
+     that finds it. The owner decided the rule on 2026-12-08 for `scripts/make-fixtures.sh`
+     (roadmap 0.3), and on 2026-12-09 extended it to every developer script.
    - A session that must end before the rounds are done commits only an APPROVED tree with no
      point that never moves. Its minor points then move as after the third minor round. They go
      to the next commit of the same PR, or to the first commit of the next PR. The verdict
@@ -106,8 +116,12 @@ the CI workflow. There is no exception for "infrastructure".
      commits).
 
    Script and hook tests: `scripts/test-scripts.sh`, `scripts/test-cleanup.sh`,
-   `scripts/test-hooks.sh`, `scripts/test-make-fixtures.sh` (it needs OpenSSL 3.2 or later,
-   and fails when it starts with a trapped signal ignored, as in a background job).
+   `scripts/test-hooks.sh`, `scripts/test-make-fixtures.sh`. The last one needs OpenSSL 3.2 or
+   later. The pre-commit hook and CI start it through `scripts/run-fixture-tests.sh`, which
+   needs `perl`. git starts its hooks, and GitHub Actions its steps, with PIPE ignored; perl
+   sets PIPE back to its default action. Start it the same way:
+   `sh scripts/run-fixture-tests.sh`. It still fails when another trapped signal is ignored at
+   the start, as INT in a background job.
 
 Which model writes what? Sonnet writes routine code. Opus writes the code for cryptography and
 for R28–R34, and the rule scripts and hooks, because they protect. Reviews and audits run on

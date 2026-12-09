@@ -274,6 +274,52 @@ case $err in *"OpenSSL 3.2 or later is needed"*) r=0 ;; *) r=1 ;; esac
 expect "pre-commit: without OpenSSL 3.2 the message names it" 0 $r
 (OPENSSL="$work/no-openssl"; export OPENSSL; hook_commit -m "no openssl")
 expect "pre-commit: commit without OpenSSL 3.2 refused" 1 $?
+# No openssl in PATH at all, and a brew without openssl@3: the hook must not skip the fixture
+# tests, so the commit is refused and the message names OpenSSL. noossl_path <PATH> prints that
+# PATH: Homebrew's folders and entries with a brew go, as in nobrew_path. Each other entry that
+# holds an openssl becomes a folder of links to its files, without openssl. The brew stub, which
+# fails, comes first, so the hook adds no Homebrew folder. This needs symbolic links: Git for
+# Windows copies files instead, so there the checks are skipped with a note. Outside Windows
+# (OS is not Windows_NT) a skip counts as a failure.
+noossl_path() (
+    set -f; IFS=:; np=$work/cargo-stub:$work/brew-fail; i=0
+    for e in $1; do
+        case $e in ''|/opt/homebrew/bin|/opt/homebrew/bin/|/usr/local/bin|/usr/local/bin/) continue ;; esac
+        if [ -x "$e/brew" ]; then continue; fi
+        if [ -e "$e/openssl" ] || [ -e "$e/openssl.exe" ]; then
+            i=$((i + 1)); f=$work/noossl/$i; mkdir -p "$f"
+            (set +f; ln -s "$e"/* "$f"/ 2>/dev/null); rm -f "$f/openssl" "$f/openssl.exe"; e=$f
+        fi
+        np=$np:$e
+    done
+    printf '%s\n' "$np"
+)
+mkdir -p "$work/brew-fail"; printf '#!/bin/sh\nexit 1\n' > "$work/brew-fail/brew"; chmod +x "$work/brew-fail/brew"
+# noossl_skip: the 3 checks below cannot run. On Windows a note; elsewhere a failure. Checked
+# first under both values of OS, so a broken guard shows on every system.
+noossl_skip() {
+    if [ "${OS:-}" = Windows_NT ]; then
+        echo "note: 3 checks of a PATH without openssl skipped: no symbolic links here" >&2
+    else
+        failed=$((failed + 1)); echo "FAIL: 3 checks of a PATH without openssl skipped outside Windows" >&2
+    fi
+}
+(OS=Windows_NT; failed=0; noossl_skip 2>/dev/null; [ "$failed" -eq 0 ])
+expect "skip of a PATH without openssl, on Windows: a note, no failure" 0 $?
+(OS=Darwin; failed=0; noossl_skip 2>/dev/null; [ "$failed" -eq 1 ])
+expect "skip of a PATH without openssl, outside Windows: one failure" 0 $?
+touch "$work/link-target"
+if ln -s "$work/link-target" "$work/link-probe" 2>/dev/null && [ -L "$work/link-probe" ]; then
+    np=$(noossl_path "$PATH")
+    (unset OPENSSL; PATH=$np; ! command -v openssl && command -v git && command -v perl) >/dev/null
+    expect "PATH without openssl: the hook run below finds git and perl, and no openssl" 0 $?
+    err=$(unset OPENSSL; PATH=$np; sh .githooks/pre-commit 2>&1 >/dev/null)
+    refused "pre-commit without openssl in PATH: refused" $?
+    case $err in *"OpenSSL 3.2 or later is needed, not found as 'openssl'"*) r=0 ;; *) r=1 ;; esac
+    expect "pre-commit without openssl in PATH: the message names OpenSSL 3.2" 0 $r
+else
+    noossl_skip
+fi
 
 # git runs its hooks with PIPE ignored, and a sh cannot reset a signal ignored on entry. The
 # fixture tests fail when PIPE starts ignored, so the hook must start them with PIPE at its

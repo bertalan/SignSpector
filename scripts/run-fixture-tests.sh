@@ -9,7 +9,7 @@
 # with macOS, most Linux systems and Git for Windows.
 # Exit: the status of the tests; 2 when perl does not run.
 if ! perl -e 1 2>/dev/null; then
-    echo "Error: perl not found in PATH: it is needed to start the fixture tests with PIPE at its default action." >&2
+    echo "Error: cannot run perl: it is not in PATH, or it does not start. It is needed to start the fixture tests with PIPE at its default action." >&2
     exit 2
 fi
 exec perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV or die "cannot run @ARGV: $!\n"' \

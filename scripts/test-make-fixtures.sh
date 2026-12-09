@@ -89,6 +89,9 @@ EOF
 # run <name> <out> [VAR=value...]: runs the script with OUT=<out>, in an empty current folder,
 # HOME and TMPDIR, without the system OpenSSL configuration. Sets rc; output in $work/<name>/.
 # The shell is $ut: sh, unless a check sets it. $shells: sh, and dash when there is one.
+# env starts the script here and in some checks below. It may reopen a closed descriptor 0, 1
+# or 2, but it leaves open ones as they are, and none of these runs closes one. So only the
+# closed-descriptor checks start the script without env (see there).
 ut=sh
 shells=sh; if command -v dash > /dev/null; then shells="sh dash"; fi
 [ "$shells" != sh ] || echo "note: dash not found: the checks for each shell run under sh only" >&2
@@ -493,21 +496,25 @@ ut=sh
 
 # Standard output or standard error closed: refused at the start, before any key is made. A
 # file the script opens could otherwise get that descriptor, and a line meant for it would go
-# into the file. With standard output closed, the old check of a late failure failed under dash
-# in the Linux job of CI (run 48192708764), while it passed on macOS.
+# into the file. With standard output closed, openssl could open a private key file on it.
 # Standard output closed: exit 2, the message says the made: lines cannot be printed, OUT not
 # made, no made: line in standard error. Standard error closed: exit 2, OUT not made, no made:
 # line. Under each shell.
+# These two checks start the script with no launcher in between: the variables are assignments
+# before "$ut", not arguments of env. A launcher can reopen a closed descriptor before the
+# script starts. Programs built with Rust open /dev/null on a closed descriptor 0, 1 or 2 when
+# they start, and env on Ubuntu 26.04 is one (uutils coreutils). There the script never saw a
+# closed descriptor, and these checks failed in the Linux job of CI (run 48258339280).
 for ut in $shells; do
     sc=closed-$ut; mkdir -p "$work/$sc/cwd" "$work/$sc/tmp" "$work/$sc/home"
     wrapper "$work/$sc/bin/openssl" "" ""
-    (cd "$work/$sc/cwd" && env HOME="$work/$sc/home" TMPDIR="$work/$sc/tmp" \
+    (cd "$work/$sc/cwd" && HOME="$work/$sc/home" TMPDIR="$work/$sc/tmp" \
         OPENSSL_CONF="$work/no-such.cnf" OPENSSL="$work/$sc/bin/openssl" \
         "$ut" "$src/make-fixtures.sh" "$work/$sc/out" >&- 2> "$work/$sc/stderr"); rc=$?
     check "$ut, standard output closed: exit 2, refused before any key, OUT not made, no made: line" '[ "$rc" -eq 2 ] && [ ! -e "$work/$sc/out" ] && grep -q "standard output is closed: cannot print" "$work/$sc/stderr" && ! grep -q "made:" "$work/$sc/stderr" && ! grep -q genpkey "$work/$sc/bin/openssl.log" 2>/dev/null'
     se=closed2-$ut; mkdir -p "$work/$se/cwd" "$work/$se/tmp" "$work/$se/home"
     wrapper "$work/$se/bin/openssl" "" ""
-    (cd "$work/$se/cwd" && env HOME="$work/$se/home" TMPDIR="$work/$se/tmp" \
+    (cd "$work/$se/cwd" && HOME="$work/$se/home" TMPDIR="$work/$se/tmp" \
         OPENSSL_CONF="$work/no-such.cnf" OPENSSL="$work/$se/bin/openssl" \
         "$ut" "$src/make-fixtures.sh" "$work/$se/out" > "$work/$se/stdout" 2>&-); rc=$?
     check "$ut, standard error closed: exit 2, refused before any key, OUT not made, no made: line" '[ "$rc" -eq 2 ] && [ ! -e "$work/$se/out" ] && ! grep -q "made:" "$work/$se/stdout" && ! grep -q genpkey "$work/$se/bin/openssl.log" 2>/dev/null'

@@ -141,6 +141,16 @@ tree of the reviewed copy: `TREE: <hash>`. Then list the findings, most severe f
 Separate "bug" from "missing test" from "minor". No praise, no summary of what the code does.
 Write the report in English.
 
+A bug or a missing test may become a known limit only under the owner's "Hybrid rule"
+(`CLAUDE.md`, step 5). It holds for every developer script, in every step. A bug or a missing
+test that touches private keys, personal data, files written outside the script's output
+folder, or the hooks is always fixed and tested. A bug or a missing test in a rare edge case
+with none of those risks may instead be listed as a known limit, with no test, in the roadmap
+step that finds it. The owner decided the rule on 2026-12-08 and its scope on 2026-12-09.
+Apply it without waiting for the brief to quote it. For each bug and missing test, say whether
+it touches one of these risks. If it does, it never moves. If it does not and the case is rare,
+say that a known limit in the roadmap may close it instead of a fix or a test.
+
 When every finding is minor and can move, the verdict is `VERDICT: APPROVED`, with the minor
 points listed. Mark each point on personal data, or on confirmation or writing files (R28–R34):
 such a point never moves. It is fixed and reviewed before the commit (`CLAUDE.md`, step 5). A

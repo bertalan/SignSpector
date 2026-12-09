@@ -1721,11 +1721,24 @@ printf '#!/bin/sh\nexit 127\n' > "$rf/bin/perl"; chmod +x "$rf/bin/perl"
 err=$(PATH="$rf/bin:$PATH" sh "$rf/run-fixture-tests.sh" 2>&1 >/dev/null); r=$?
 [ "$r" -eq 2 ] && case $err in "Error: "*perl*) true ;; *) false ;; esac
 expect "run-fixture-tests.sh: without a perl that runs, exit 2 and the message names perl" 0 $?
+# The message fits both cases: no perl in PATH, and a perl in PATH that does not start.
+rf_msg="Error: cannot run perl: it is not in PATH, or it does not start. It is needed to start the fixture tests with PIPE at its default action."
+[ "$err" = "$rf_msg" ] && r=0 || r=1
+expect "run-fixture-tests.sh: a perl that does not start: the message says so" 0 $r
+mkdir -p "$rf/noperl" # an empty folder: the check of perl comes before any other command
+err=$(PATH="$rf/noperl" "$(command -v sh)" "$rf/run-fixture-tests.sh" 2>&1 >/dev/null); r=$?
+[ "$r" -eq 2 ] && [ "$err" = "$rf_msg" ]
+expect "run-fixture-tests.sh: no perl in PATH: exit 2, the same message" 0 $?
 # CI starts the fixture tests through it, and never directly.
 ci=$src/../.github/workflows/ci.yml
 step=$(awk '/- name: Tests of the fixture generator/ { f = 1; next } f && /run:/ { sub(/^ *run: */, ""); print; exit }' "$ci")
 [ "$step" = "sh scripts/run-fixture-tests.sh" ] && ! grep -q 'scripts/test-make-fixtures\.sh' "$ci"
 expect "ci.yml: the fixture generator step runs scripts/run-fixture-tests.sh" 0 $?
+# That step runs on macOS and Linux, never on Windows (owner's decision of 2026-12-07).
+cond=$(awk '/- name: Tests of the fixture generator/ { f = 1; next } f && /^ *(- |run:)/ { exit }
+    f && /^ *if:/ { sub(/^ *if: */, ""); sub(/ *#.*$/, ""); print; exit }' "$ci")
+[ "$cond" = "runner.os != 'Windows'" ]
+expect "ci.yml: the fixture generator step runs on every system but Windows" 0 $?
 # The summary runs them: the line before the summary line is the call. A run cannot see its own
 # summary, so this reads the script.
 awk '/^echo "scripts tests:/ { print prev } { prev = $0 }' "$src/test-scripts.sh" |
