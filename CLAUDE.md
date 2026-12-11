@@ -110,7 +110,9 @@ the CI workflow. There is no exception for "infrastructure".
 6. Commit only when the user asks, and only when the checks of step 5 are complete. The hooks
    (`.githooks/`) do this:
    - pre-commit runs the public-repository check, the audit cadence gate, the script tests when
-     scripts or hooks change, fmt, clippy and tests;
+     scripts or hooks change, the fixture tests also when `tests/fixtures/` changes, fmt, clippy
+     and tests. When the fixture tests run, it refuses a `tests/fixtures/` that differs from the
+     index: those tests read the working tree;
    - commit-msg scans the message;
    - pre-push scans every commit not yet on the remote it pushes to (other remotes never hide
      commits).

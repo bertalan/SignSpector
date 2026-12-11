@@ -16,8 +16,23 @@
 #
 # Known limits (not detected): names of people, phone numbers, host names, IP addresses,
 # lower-case codici fiscali, text stored as UTF-16 (BMPString) or base64 (base64 envelopes:
-# fixtures must be DER), branch names; at commit time, text below a hand-typed copy of
-# git's scissors block (pre-push catches it). Review remains necessary.
+# fixtures must be DER), a private key in DER form that does not start its file (any allowed path;
+# in tests/fixtures/ the fixture suite covers it: each DER file there must have the ASN.1 skeleton
+# and the value sizes of the same file made by a fresh run, and the pre-commit hook runs the suite
+# with that folder as in the index, roadmap 0.3), a private key in a binary form that is not DER
+# (PVK, MSBLOB; owner's decision of 2026-12-11), a key header made by hand with lengths that are
+# not minimal inside it (such as the version as 02 81 01 00), a private key re-encoded as text by
+# a second tool (asn1parse, a hex dump such as xxd, hexdump or od, base64 of DER, a PEM body
+# without its marker lines, JWK; owner's decision of 2026-12-11), branch names;
+# at commit time, text below a hand-typed copy of git's scissors block (pre-push catches it).
+# Review remains necessary.
+# Refused although they hold no key: bare CMS CompressedData, EncryptedData or DigestedData (no
+# ContentInfo around them) start 30 L 020100 30 L 06, as PKCS#8 does; a file with a length in 5
+# bytes or more at the start, or where a key header has its second length (no tool writes one);
+# a file of explicit EC parameters (ecparam -param_enc explicit) starts 30 L 020101 30, as PKCS#8
+# version 1 does; a text file that starts as a key header does (0 and an accented letter: 30 c3);
+# a text line that holds only the name of a private value of openssl's text form, such as a YAML
+# key "seed:" or "dk:" with its value on the lines below.
 set -uf
 # Byte-wise matching: binary files (real .p7m) carry names and codici fiscali in clear text.
 export LC_ALL=C
@@ -45,10 +60,33 @@ email_ok='^([^@]+@(example\.(com|org|net)|[a-z0-9.-]+\.(test|invalid|example))|n
 local_path='/[U]sers/[^/[:space:]]+|/home/[A-Za-z][^/[:space:]]*|[A-Za-z]:[\\/]+([U]sers|Documents and Settings)[\\/]'
 # No word boundaries: inside DER the next byte is often a tag such as 0x30/0x31 ("0"/"1").
 codice_fiscale='[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-EHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]'
-secret='BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]{20,}|github_[p]at_|sk-[a]nt-|AKIA[0-9A-Z]{16}|xox[bp]-'
+# The text form of a private key (openssl pkey -text, openssl rsa -text): its first line, or a
+# line that holds only the name of a private value, as a dump without its first line has.
+key_text='Private-[K]ey:( \(|[[:space:]]*$)|^[[:space:]]*(priv|privateExponent|prime[12]|private-key|seed|dk):[[:space:]]*$'
+secret="BEGIN [A-Z ]*PRIVATE KEY|P[u]TTY-User-Key-File-[0-9]+:|$key_text|"'ghp_[A-Za-z0-9]{20,}|github_[p]at_|sk-[a]nt-|AKIA[0-9A-Z]{16}|xox[bp]-'
+# A private key in DER form, read from the first bytes of a file as hex. After the SEQUENCE
+# header: version 0 or 1 and an algorithm (PKCS#8), version 0 or 1 and an INTEGER (RSA, also
+# multi-prime RSA and DSA), version 1 and an OCTET STRING (EC, SEC 1), an encryption algorithm
+# of PKCS#5 or PKCS#12 (encrypted PKCS#8), or version 3 and a data or signed-data content
+# (PKCS#12). Certificates, CMS envelopes, time-stamp requests and tokens, public keys and CRLs
+# start in other ways. A length is short, indefinite (80, BER) or long, in 1 to 4 bytes. The
+# longest header, PKCS#12 with lengths in four bytes, is 26 bytes: od reads 32. A length in 5
+# bytes or more (85 to ff) is padded with zero bytes, which no tool writes but OpenSSL reads: at
+# the start, or where a key header has its second length, it refuses the file.
+der_len='([0-7][0-9a-f]|80|81[0-9a-f]{2}|82[0-9a-f]{4}|83[0-9a-f]{6}|84[0-9a-f]{8})'
+der_huge='(8[5-9a-f]|[9a-f][0-9a-f])'
+der_key="^30$der_len(02010[01]30$der_len""06|02010[01]02|02010104|30$der_len""06(092a864886f70d0105|0a2a864886f70d010c01)"
+der_key="$der_key|02010330$der_len""06092a864886f70d01070[12])|^30$der_huge|^30$der_len(02010[013])?30$der_huge"
 
 fail=0
 problem() { echo "  $1: $2" >&2; fail=1; }
+
+# The DER rule, on file contents only: a message, an identity or a list of names is text, and
+# may start with the same bytes. $1 names the file in messages.
+scan_der() {
+    head=$(od -An -v -tx1 -N 32 "$tmp") || cannot "od failed on $1"
+    if printf '%s\n' "$head" | tr -d ' \t\n' | grep -Eq "$der_key"; then problem "$1" "private key in DER form"; fi
+}
 
 # Scans the file $tmp; $1 names it in messages.
 scan_tmp() {
@@ -86,6 +124,7 @@ check_files() {
             continue
         fi
         git show "$1$f" > "$tmp" || cannot "cannot read $1$f"
+        scan_der "$f"
         scan_tmp "$f"
     done
     IFS=$old_ifs

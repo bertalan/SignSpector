@@ -1,5 +1,6 @@
 #!/bin/sh
 # Tests for scripts/make-fixtures.sh, in a throw-away folder: sh scripts/test-make-fixtures.sh
+# They also check the committed files in tests/fixtures/ against a new run (read only).
 # They need OpenSSL 3.2 or later, chosen as the script chooses it: $OPENSSL, else Homebrew
 # openssl@3, else openssl in PATH. Without it the run stops with exit 2: it never passes
 # without checking.
@@ -875,9 +876,11 @@ check "document.txt: LF line ends, no CR"       'grep -q . "$out/document.txt" &
 # Each .p7m: attached, CAdES-BES, verified against the test CA, with the content unchanged.
 # pem_set <file>: the certificates of a PEM file, one line each, sorted.
 pem_set() { awk '/^-----BEGIN/ { s = ""; next } /^-----END/ { print s; next } { s = s $0 }' "$1" | sort; }
-signed_by() { # signed_by <PEM file> <name>...: it holds exactly the certificates <name>.cer
+# signed_by <PEM file> <name>...: it holds exactly the certificates <name>.cer of $cer_dir.
+cer_dir=$out
+signed_by() {
     got=$1; shift
-    for c in "$@"; do "$OPENSSL" x509 -inform DER -in "$out/$c.cer" 2>/dev/null; done > "$work/want.pem"
+    for c in "$@"; do "$OPENSSL" x509 -inform DER -in "$cer_dir/$c.cer" 2>/dev/null; done > "$work/want.pem"
     [ -s "$got" ] && [ "$(pem_set "$got")" = "$(pem_set "$work/want.pem")" ] &&
         [ "$(pem_set "$got" | grep -c .)" -eq "$#" ]
 }
@@ -930,6 +933,215 @@ for f in "$out"/*.tst; do
     check "$b: holds the TSA certificate"       'signed_by "$work/$b.certs" tsa'
 done
 check "one token"                               '[ "$ntst" -eq 1 ]'
+
+# --- The committed fixtures -------------------------------------------------------------------
+# tests/fixtures/ holds what this script makes (roadmap 0.3): the nine files beside README.md,
+# never a key. Keys, serial numbers, dates and signatures change in each run, so the committed
+# files are compared with the ones made above in structure, not byte for byte: the same text,
+# certificates of the same shape, and each envelope and token verified with the committed CA.
+fx=$src/../tests/fixtures
+check "committed: the nine files, and README.md" '[ -f "$fx/README.md" ] && [ "$(cd "$fx" 2>/dev/null && ls -A | grep -vx README.md)" = "$names" ]'
+check "committed: README.md names each file"    '(for n in $names; do grep -qF "\`$n\`" "$fx/README.md" || exit 1; done)'
+# README.md is text: printable ASCII and white space only (LC_ALL=C above). A key appended to it
+# would not start a file, and check-public.sh reads only the start of each file.
+check "committed: README.md is text only"       '[ -s "$fx/README.md" ] && ! grep -q "[^[:print:][:space:]]" "$fx/README.md"'
+
+# key_in <file>: true when the file holds a private key in any form: PEM, DER (PKCS#8 or
+# traditional), encrypted PKCS#8, PKCS#12, or the text form openssl prints (its first line, or a
+# line with only the name of a private value, as in check-public.sh). It names what it found on
+# stderr.
+key_in() {
+    if grep -aq -e "-----BEGIN" -e "PRIVATE KEY" "$1"; then echo "committed PEM or key marker: $1" >&2; return 0; fi
+    if grep -aEq 'Private-[K]ey:( \(|[[:space:]]*$)|^[[:space:]]*(priv|privateExponent|prime[12]|private-key|seed|dk):[[:space:]]*$' "$1"; then
+        echo "committed text form of a private key: $1" >&2; return 0
+    fi
+    for form in DER PEM; do
+        if "$OPENSSL" pkey -inform "$form" -in "$1" -noout -passin pass: < /dev/null > /dev/null 2>&1; then
+            echo "committed private key: $1" >&2; return 0
+        fi
+    done
+    # DER that starts with an INTEGER (a version) is a private key (PKCS#8, RSA, EC) or a
+    # PKCS#12 file: certificates and CMS envelopes never do. Encrypted PKCS#8 names its
+    # encryption (PBES2, or an older pbeWith...) at the top.
+    asn=$("$OPENSSL" asn1parse -inform DER -in "$1" 2>/dev/null)
+    if printf '%s\n' "$asn" | sed -n 2p | grep -q 'd=1 .*prim: INTEGER ' ||
+        printf '%s\n' "$asn" | grep -Eq ':(PBES2|pbeWith[A-Za-z0-9]*)$'; then
+        echo "committed key, encrypted key or PKCS#12: $1" >&2; return 0
+    fi
+    return 1
+}
+fkey=0; fn=0
+for f in "$fx"/*; do
+    [ -f "$f" ] || continue
+    fn=$((fn + 1))
+    if key_in "$f"; then fkey=$((fkey + 1)); fi
+done
+check "committed: no private key, no PEM (10 files read)" '[ "$fkey" -eq 0 ] && [ "$fn" -eq 10 ]'
+# der_whole <file>: one DER object, nothing after it (OpenSSL reads the first and ignores the rest).
+der_whole() {
+    hl=$("$OPENSSL" asn1parse -inform DER -in "$1" 2>/dev/null |
+        sed -n '1s/^ *0:d=0 *hl=\([0-9][0-9]*\) *l= *\([0-9][0-9]*\) .*/\1 \2/p')
+    [ -n "$hl" ] && [ $((${hl% *} + ${hl#* })) -eq $(($(wc -c < "$1"))) ]
+}
+# key_in and der_whole on a grid of small files, made here and removed with $work: each form of
+# key, a PEM marker, the text form of a key, and files without a key; one DER object, with a
+# byte after it, two objects, a long length, not DER, empty. Each case: file, expected key_in,
+# expected der_whole.
+kg=$work/keygrid; mkdir -p "$kg"
+"$OPENSSL" genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$kg/k.pem" 2>/dev/null
+"$OPENSSL" pkey -in "$kg/k.pem" -outform DER -out "$kg/pkcs8.der" 2>/dev/null
+"$OPENSSL" ec -in "$kg/k.pem" -outform DER -out "$kg/sec1.der" 2>/dev/null
+"$OPENSSL" pkcs8 -topk8 -in "$kg/k.pem" -outform DER -v2 aes-256-cbc -passout pass:x -out "$kg/enc.der" 2>/dev/null
+"$OPENSSL" req -x509 -new -key "$kg/k.pem" -subj /CN=grid -days 1 -outform DER -out "$kg/cert.der" 2>/dev/null
+"$OPENSSL" x509 -inform DER -in "$kg/cert.der" -out "$kg/cert.pem" 2>/dev/null
+"$OPENSSL" pkcs12 -export -in "$kg/cert.pem" -inkey "$kg/k.pem" -passout pass:x -out "$kg/p12.der" 2>/dev/null
+"$OPENSSL" pkey -in "$kg/k.pem" -pubout -outform DER -out "$kg/pub.der" 2>/dev/null
+printf 'a PRIVATE KEY marker\n' > "$kg/marker.txt"; printf 'plain text\n' > "$kg/text.txt"
+cat "$kg/cert.der" > "$kg/cert-byte.der"; printf 'x' >> "$kg/cert-byte.der"
+cat "$kg/cert.der" "$kg/cert.der" > "$kg/cert-two.der"; : > "$kg/empty.der"
+printf '\060\003\004\001a' > "$kg/short.der"; printf '\060\201\003\004\001a' > "$kg/long.der"
+# The text form of a private key, as openssl prints it, without its first line, its first line
+# with a public value only, and a text that only names its lines.
+"$OPENSSL" pkey -in "$kg/k.pem" -text -noout > "$kg/text-ec.txt" 2>/dev/null
+"$OPENSSL" genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$kg/rsa.pem" 2>/dev/null
+"$OPENSSL" rsa -in "$kg/rsa.pem" -text -noout > "$kg/text-rsa.txt" 2>/dev/null
+sed 1d "$kg/text-ec.txt" > "$kg/text-no-first.txt"; sed 3q "$kg/text-rsa.txt" > "$kg/text-first.txt"
+printf 'The first line, Private-\113ey: here, comes before priv: or privateExponent:.\n' > "$kg/names.txt"
+grid=0
+for c in k.pem:key:no pkcs8.der:key:yes sec1.der:key:yes enc.der:key:yes p12.der:key:yes \
+    marker.txt:key:no cert.der:none:yes pub.der:none:yes text.txt:none:no cert-byte.der:none:no \
+    cert-two.der:none:no empty.der:none:no short.der:none:yes long.der:none:yes \
+    text-ec.txt:key:no text-rsa.txt:key:no text-no-first.txt:key:no text-first.txt:key:no \
+    names.txt:none:no; do
+    f=${c%%:*}; r=${c#*:}; want_key=${r%%:*}; want_whole=${r#*:}; grid=$((grid + 1))
+    [ -s "$kg/$f" ] || [ "$f" = empty.der ] || { bad "key grid: $f was not made"; continue; }
+    if key_in "$kg/$f" 2>/dev/null; then got=key; else got=none; fi
+    check "key_in: $f is $want_key" '[ "$got" = "$want_key" ]'
+    if der_whole "$kg/$f"; then got=yes; else got=no; fi
+    check "der_whole: $f is $want_whole" '[ "$got" = "$want_whole" ]'
+done
+check "key grid: 19 cases" '[ "$grid" -eq 19 ]'
+err=$(key_in "$kg/pkcs8.der" 2>&1 >/dev/null)
+check "key_in names what it found" '[ "$err" = "committed private key: $kg/pkcs8.der" ]'
+for b in $names; do
+    case $b in *.txt) continue ;; esac
+    check "committed: $b is one DER object, nothing after it" 'der_whole "$fx/$b"'
+done
+# skeleton <DER file>: one line for each object that asn1parse lists: depth, prim or cons and tag.
+# No offsets, lengths or values. An indefinite length adds an object, its end-of-contents (EOC).
+# An extra object anywhere, such as an unsigned attribute holding a name or a key, changes it.
+# UTCTime and GeneralizedTime count as one tag: a date after 2049 is a GeneralizedTime, as the
+# leaves of a run after 2029 have.
+skeleton() {
+    "$OPENSSL" asn1parse -inform DER -in "$1" > "$work/asn1.txt" 2>/dev/null || return 1
+    awk '{
+        match($0, /d=[0-9]+/); d = substr($0, RSTART + 2, RLENGTH - 2)
+        match($0, /(cons|prim): */); kind = substr($0, RSTART, 4); tag = substr($0, RSTART + RLENGTH)
+        sub(/:.*/, "", tag); sub(/ *\[HEX DUMP\]/, "", tag); sub(/ +$/, "", tag)
+        if (tag == "UTCTIME" || tag == "GENERALIZEDTIME") tag = "TIME"
+        print d, kind, tag
+    }' "$work/asn1.txt"
+}
+same_skeleton() { sk1=$(skeleton "$1") && sk2=$(skeleton "$2") && [ -n "$sk1" ] && [ "$sk1" = "$sk2" ]; }
+# sizes <DER file>: the length of each primitive value, in the order asn1parse lists them. The
+# skeleton does not see inside them: the TSTInfo of the token and the extensions of a certificate
+# are such values.
+sizes() {
+    "$OPENSSL" asn1parse -inform DER -in "$1" > "$work/asn1.txt" 2>/dev/null || return 1
+    awk '/ prim: / { match($0, / l= *[0-9]+/); v = substr($0, RSTART + 3, RLENGTH - 3)
+        gsub(/ /, "", v); print v }' "$work/asn1.txt"
+}
+# near_sizes <file> <file>: as many primitive values, each within 8 bytes of the other. Between
+# runs only the ECDSA signatures and the TSTInfo of the token (its nonce) change size. A P-256
+# signature in DER is 72 bytes at most: 70 to 72 in most runs, 69 about once in 600, and 63 or
+# less with a chance near 2^-56. A nonce is 9 bytes at most. The smallest private key in DER that
+# OpenSSL reads is 30 bytes (secp112r1, no public key). The largest value here that no signature
+# or other check binds is a 20-byte key identifier: 8 bytes more cannot hold such a key.
+near_sizes() {
+    sizes "$1" > "$work/sz1" && sizes "$2" > "$work/sz2" && [ -s "$work/sz1" ] &&
+        [ "$(wc -l < "$work/sz1")" -eq "$(wc -l < "$work/sz2")" ] &&
+        paste -d ' ' "$work/sz1" "$work/sz2" | awk '{ d = $1 - $2; if (d > 8 || d < -8) bad = 1 } END { exit bad }'
+}
+# The helpers on small DER files, written as octal escapes.
+der() { printf "$2" > "$work/$1.der"; }
+der t-utc '\060\017\027\015261209120000Z';  der t-gen '\060\021\030\01720261209120000Z'
+der o-3 '\004\003abc';  der o-3b '\004\003\001\002\003';  der o-11 '\004\013abcdefghijk';  der o-12 '\004\014abcdefghijkl'
+der d-1 '\060\005\060\000\004\001a';  der d-2 '\060\005\060\003\004\001a'
+der c-cons '\240\000';  der c-prim '\200\000'
+der i-def '\060\003\004\001a';  der i-inf '\060\200\004\001a\000\000'
+der two '\060\006\004\002ab\004\000';  der one '\060\004\004\002ab'
+printf 'not DER\n' > "$work/not.der"
+check "skeleton: UTCTime and GeneralizedTime count as one tag" 'same_skeleton "$work/t-utc.der" "$work/t-gen.der"'
+check "skeleton: an OCTET STRING printable or not, the same"   'same_skeleton "$work/o-3.der" "$work/o-3b.der"'
+check "skeleton: an extra object differs"                      '! same_skeleton "$work/i-def.der" "$work/o-3.der"'
+check "skeleton: an object at another depth differs"           '! same_skeleton "$work/d-1.der" "$work/d-2.der"'
+check "skeleton: constructed and primitive differ"             '! same_skeleton "$work/c-cons.der" "$work/c-prim.der"'
+check "skeleton: an indefinite length differs"                 '! same_skeleton "$work/i-def.der" "$work/i-inf.der"'
+check "skeleton: a file that is not DER fails"                 '! same_skeleton "$work/not.der" "$work/not.der"'
+der o-6 '\004\006abcdef'
+check "value sizes: 3 bytes fewer pass, as a 69-byte ECDSA signature against a 72-byte one" 'near_sizes "$work/o-3.der" "$work/o-6.der"'
+check "value sizes: 8 bytes more pass"                         'near_sizes "$work/o-11.der" "$work/o-3.der"'
+check "value sizes: 9 bytes more fail"                         '! near_sizes "$work/o-12.der" "$work/o-3.der"'
+check "value sizes: 9 bytes fewer fail"                        '! near_sizes "$work/o-3.der" "$work/o-12.der"'
+check "value sizes: one value more fails"                      '! near_sizes "$work/two.der" "$work/one.der"'
+check "value sizes: a file that is not DER fails"              '! near_sizes "$work/not.der" "$work/not.der"'
+for b in $names; do
+    case $b in *.txt) continue ;; esac
+    check "committed: $b has the ASN.1 skeleton of the one made" 'same_skeleton "$fx/$b" "$out/$b"'
+    check "committed: $b has the value sizes of the one made, within 8 bytes" 'near_sizes "$fx/$b" "$out/$b"'
+done
+
+check "committed: document.txt is the text the script signs" 'cmp -s "$fx/document.txt" "$out/document.txt"'
+# shape <file.cer>: the certificate without serial, dates, key, signature and key identifiers.
+shape() {
+    "$OPENSSL" x509 -inform DER -in "$1" -noout -text -certopt no_serial,no_validity,no_sigdump,no_pubkey 2>/dev/null |
+        awk '/Key Identifier:/ { print; getline; next } { print }'
+    "$OPENSSL" x509 -inform DER -in "$1" -noout -text 2>/dev/null | grep -E '(Public Key Algorithm|Public-Key|NIST CURVE):'
+}
+# valid_for <file.cer>: notAfter minus notBefore, in seconds (dates as YYYY-MM-DD HH:MM:SSZ).
+valid_for() {
+    "$OPENSSL" x509 -inform DER -in "$1" -noout -startdate -enddate -dateopt iso_8601 2>/dev/null |
+        awk -F'[=: -]' '
+        function days(y, m, d) { if (m < 3) { y--; m += 12 }
+            return 365 * y + int(y / 4) - int(y / 100) + int(y / 400) + int((153 * (m - 3) + 2) / 5) + d }
+        { t = days($2, $3, $4) * 86400 + $5 * 3600 + $6 * 60 + $7 }
+        /^notBefore=/ { b = t; nb++ } /^notAfter=/ { a = t; na++ }
+        END { if (nb == 1 && na == 1) print a - b }'
+}
+for c in ca signer-rsa signer-ec tsa; do
+    check "committed: $c.cer has the shape of the one made" '[ -n "$(shape "$out/$c.cer")" ] && [ "$(shape "$fx/$c.cer")" = "$(shape "$out/$c.cer")" ]'
+    "$OPENSSL" x509 -inform DER -in "$fx/$c.cer" -out "$work/fx-$c.pem" 2>/dev/null
+    days=7305; [ "$c" = ca ] && days=10958
+    check "committed: $c.cer valid for $days days"  '[ "$(valid_for "$fx/$c.cer")" = "$((days * 86400))" ]'
+done
+check "committed: the CA is self-issued"         '"$OPENSSL" verify -CAfile "$work/fx-ca.pem" "$work/fx-ca.pem" > /dev/null 2>&1'
+check "committed: signers and TSA issued by the committed CA" '(for c in signer-rsa signer-ec tsa; do "$OPENSSL" verify -CAfile "$work/fx-ca.pem" -purpose any "$work/fx-$c.pem" > /dev/null 2>&1 || exit 1; done)'
+cer_dir=$fx
+for b in document.txt.p7m cosigned.txt.p7m; do
+    "$OPENSSL" cms -verify -binary -cades -inform DER -in "$fx/$b" -CAfile "$work/fx-ca.pem" \
+        -out "$work/fx-$b.content" -signer "$work/fx-$b.signers" > /dev/null 2>&1; rc=$?
+    check "committed: $b verified, with document.txt inside" '[ "$rc" -eq 0 ] && cmp -s "$work/fx-$b.content" "$fx/document.txt"'
+done
+check "committed: document.txt.p7m signed by signer-rsa" 'signed_by "$work/fx-document.txt.p7m.signers" signer-rsa'
+check "committed: cosigned.txt.p7m signed by both signers" 'signed_by "$work/fx-cosigned.txt.p7m.signers" signer-rsa signer-ec'
+"$OPENSSL" cms -verify -binary -cades -inform DER -in "$fx/document.txt.p7s" -content "$fx/document.txt" \
+    -CAfile "$work/fx-ca.pem" -signer "$work/fx-p7s.signers" -out /dev/null > /dev/null 2>&1; rc=$?
+check "committed: document.txt.p7s verified with document.txt" '[ "$rc" -eq 0 ]'
+"$OPENSSL" cms -verify -binary -inform DER -in "$fx/document.txt.p7s" -CAfile "$work/fx-ca.pem" -out /dev/null > /dev/null 2>&1; rc=$?
+check "committed: document.txt.p7s detached"     '[ -s "$fx/document.txt.p7s" ] && [ "$rc" -ne 0 ]'
+check "committed: document.txt.p7s signed by signer-ec" 'signed_by "$work/fx-p7s.signers" signer-ec'
+# -signer lists only the signers. Any other certificate in an envelope would be committed unread,
+# with its names: each envelope holds exactly the certificates of its signers.
+for b in document.txt.p7m:signer-rsa cosigned.txt.p7m:signer-rsa:signer-ec document.txt.p7s:signer-ec; do
+    f=${b%%:*}; signers=$(printf '%s\n' "${b#*:}" | tr : ' ')
+    "$OPENSSL" pkcs7 -inform DER -in "$fx/$f" -print_certs 2>/dev/null | sed -n '/^-----BEGIN/,/^-----END/p' > "$work/fx-$f.certs"
+    check "committed: $f holds only the certificates of its signers" 'signed_by "$work/fx-$f.certs" $signers'
+done
+"$OPENSSL" ts -verify -data "$fx/document.txt.p7m" -in "$fx/document.txt.p7m.tst" -token_in \
+    -CAfile "$work/fx-ca.pem" > /dev/null 2>&1; rc=$?
+check "committed: the token stamps document.txt.p7m, verified" '[ "$rc" -eq 0 ]'
+"$OPENSSL" pkcs7 -inform DER -in "$fx/document.txt.p7m.tst" -print_certs 2>/dev/null | sed -n '/^-----BEGIN/,/^-----END/p' > "$work/fx-tst.certs"
+check "committed: the token holds the committed TSA certificate" 'signed_by "$work/fx-tst.certs" tsa'
 
 echo "make-fixtures tests: $passed passed, $failed failed"
 reached_end=yes

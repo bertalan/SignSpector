@@ -593,6 +593,9 @@ The order of work is in `roadmap.md`: safety-critical, pure parts first.
   Rust test helpers make what the script does not: BER indefinite lengths, nested envelopes,
   `.tsd`, base64, RSA-PSS, countersignatures, tampered content, expired and untrusted
   certificates, a fake TSL listing the test CA.
+- Not-yet-valid certificates: a signer's certificate whose validity starts after the time of
+  the signature or of the check (owner's decision, 2026-12-08). Who makes them, the script or
+  the Rust test helpers, is open: see "Before 3.2".
 - Fuzzing of the `ber` and `cms` readers (`cargo fuzz`, needs nightly) once they exist: no
   input may panic or hang.
 - Real documents stay on the Windows PC (`tests/corpus/`, git-ignored, personal data). They are
@@ -752,6 +755,8 @@ here.
 ### Before 3.2 (certificates)
 - How does the report word a certificate expired at the time of the check, when no time stamp
   proves an earlier time?
+- Who makes the not-yet-valid certificates of the test data: `scripts/make-fixtures.sh` or the
+  Rust test helpers? They are test data since 2026-12-08; the maker is not decided.
 
 ### Before 3.5 (lists, download, cache)
 - `ring` as the crypto provider of rustls (for the list refresh over HTTPS) contains C and

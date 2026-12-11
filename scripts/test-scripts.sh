@@ -211,6 +211,111 @@ staged "documents and settings"       1 docs/note.md 'C:\\\104ocuments and Setti
 staged "p12 in fixtures"              1 tests/fixtures/signer.p12 '\060\202\001'
 staged "key in fixtures"              1 tests/fixtures/signer.key 'x\n'
 staged "pem in fixtures"              1 tests/fixtures/ca.pem 'x\n'
+# A private key in DER form, under any allowed name: refused by its first bytes. The headers
+# below are the first bytes of keys made by OpenSSL 3.5 (genpkey, pkcs8 -topk8), then 4 more
+# bytes; no key is in this file. Certificates, CMS envelopes, time-stamp requests, public keys
+# and CRLs start in other ways and pass. hex2oct <hex>: the bytes as a printf format.
+hex2oct() {
+    printf '%s' "$1" | awk '{ for (i = 1; i < length($0); i += 2) { h = "0123456789abcdef"
+        printf "\\%03o", (index(h, substr($0, i, 1)) - 1) * 16 + index(h, substr($0, i + 1, 1)) - 1 } }'
+}
+derkey() { # derkey <description> <expected exit> <path> <hex>
+    staged "DER, $1" "$2" "$3" "$(hex2oct "$4"11223344)"
+}
+derkey "PKCS#8 RSA key"               1 tests/fixtures/signer.der 308204bc020100300d06092a864886f70d0101010500048204a6
+derkey "PKCS#8 EC key, as .cer"       1 tests/fixtures/k.cer 308187020100301306072a8648ce3d020106082a8648ce3d030107046d
+derkey "PKCS#8 Ed25519 key, as .p7m"  1 tests/fixtures/k.p7m 302e020100300506032b657004220420
+derkey "PKCS#8 v2 key, as .tst"       1 tests/fixtures/k.tst 3051020101300506032b657004220420
+derkey "RSA key (PKCS#1), as .rs"     1 src/k.rs 308204a20201000282010100c1d5
+derkey "RSA key, short lengths"       1 tests/fixtures/k.p7s 3082013a020100024100c04d
+derkey "EC key (SEC 1), as .md"       1 docs/k.md 307702010104201ef90060c954d2
+derkey "encrypted PKCS#8 (PBES2)"     1 tests/fixtures/k.bin 30820535305f06092a864886f70d01050d3052
+derkey "encrypted PKCS#8 (PKCS#12 PBE)" 1 tests/fixtures/k.dat 3081b1301c060a2a864886f70d010c0103300e
+derkey "length in three bytes"       1 tests/fixtures/k.der 3083010000020100300d06092a864886f70d0101010500
+derkey "certificate passes"           0 tests/fixtures/c.cer 308203453082022da003020102020210
+derkey "CMS signed data passes"       0 tests/fixtures/d.p7m 3082077806092a864886f70d010702a082
+derkey "time-stamp request passes"    0 tests/fixtures/r.tsq 30390201013031300d060960864801650304020105000420
+derkey "public key (SPKI) passes"     0 tests/fixtures/p.der 30820122300d06092a864886f70d01010105000382010f00
+derkey "RSA public key (PKCS#1) passes" 0 tests/fixtures/p.der 3082010a0282010100c1d5ae
+derkey "EC public key passes"         0 tests/fixtures/p.der 3059301306072a8648ce3d020106082a8648ce3d030107034200
+derkey "CRL passes"                   0 tests/fixtures/l.crl 308201e33081cc020101300d06092a864886f70d01010b0500
+# Version 1 of RSA: a key with more than two primes (genpkey rsa_keygen_primes:3).
+derkey "RSA key, multi-prime"         1 tests/fixtures/k.cer 308204d702010102820101009118a405
+derkey "TSTInfo passes"               0 tests/fixtures/t.der 3081a802010106038837013031300d
+# PKCS#12 (version 3, then the data or signed-data content type): with a password, without one,
+# legacy (-legacy), without the certificate, and in public-key integrity mode.
+derkey "PKCS#12, password"            1 tests/fixtures/k.cer 308209df0201033082099506092a864886f70d010701a082
+derkey "PKCS#12, no password"         1 tests/fixtures/k.der 308208a10201033082089a06092a864886f70d010701a082
+derkey "PKCS#12, legacy"              1 tests/fixtures/k.p7m 30820939020103308208ff06092a864886f70d010701a082
+derkey "PKCS#12, key only"            1 docs/k.md 308205ca0201033082058006092a864886f70d010701a082
+derkey "PKCS#12, signed data"         1 src/k.rs 308201000201033081f006092a864886f70d010702a081
+derkey "CMS SignedData content passes" 0 tests/fixtures/s.der 308206ac020103310f300d0609608648016503040201
+# BER lengths: indefinite (80) and in four bytes (84). Headers of the forms above, wrapped again.
+derkey "PKCS#8 EC key, indefinite length"     1 tests/fixtures/zz.cer 3080020100301306072a8648ce3d020106082a8648ce3d030107046d
+derkey "PKCS#8 EC key, length in four bytes"  1 tests/fixtures/zz.cer 308400000087020100301306072a8648ce3d020106082a8648ce3d030107046d
+derkey "RSA key (PKCS#1), indefinite length"  1 tests/fixtures/zz.cer 30800201000282010100baab4c1c
+derkey "PKCS#12, indefinite lengths"          1 tests/fixtures/zz.cer 3080020103308006092a864886f70d010701a080
+derkey "encrypted PKCS#8, indefinite lengths" 1 tests/fixtures/zz.cer 3080308006092a864886f70d01050d3080
+# The longest header: PKCS#12 with lengths in four bytes, 26 bytes before a082.
+derkey "PKCS#12, lengths in four bytes"       1 tests/fixtures/zz.cer 3084000009df02010330840000099506092a864886f70d010701a082
+derkey "PKCS#12, lengths in three bytes"      1 tests/fixtures/zz.cer 30830009df020103308300099506092a864886f70d010701a082
+derkey "CMS signed data, indefinite length (BER), passes" 0 tests/fixtures/d.p7m 308006092a864886f70d010702a080
+# Lengths in 5 or more bytes, padded with zero bytes: no tool writes them, but OpenSSL reads them.
+# A length byte of 85 or more where a key header has a length refuses the file.
+derkey "PKCS#8 Ed25519 key, length in five bytes"  1 tests/fixtures/x.cer 3085000000002e020100300506032b657004220420
+derkey "PKCS#8 Ed25519 key, length in eight bytes" 1 tests/fixtures/x.cer 3088000000000000002e020100300506032b657004220420
+derkey "EC key (SEC 1), length in six bytes"       1 docs/k.md 30860000000000770201010420
+derkey "PKCS#8 key, inner length in five bytes"    1 tests/fixtures/x.cer 3081870201003085000000001306072a8648ce3d0201
+derkey "encrypted PKCS#8, inner length in five bytes" 1 tests/fixtures/x.cer 3081b13085000000001c060a2a864886f70d010c0103
+derkey "PKCS#12, inner length in five bytes"       1 tests/fixtures/x.cer 308209df0201033085000000099506092a864886f70d010701a082
+derkey "length byte ff at the start"               1 tests/fixtures/x.cer 30ff
+# SEC 1 keys of other curves, and RSA 4096 (openssl ecparam -genkey, genpkey).
+derkey "EC key (SEC 1), secp384r1"                 1 tests/fixtures/x.cer 3081a40201010430
+derkey "EC key (SEC 1), secp521r1"                 1 tests/fixtures/x.cer 3081dc0201010442
+derkey "RSA 4096 key (PKCS#1)"                     1 tests/fixtures/x.cer 3082092a0201000282020100
+# The DER rule reads file contents only: a message, an identity or a list of names that starts
+# with the same bytes (0 and a letter with an accent: 30 c3) is text, and passes.
+printf '0\303\251 fix\n' > "$work/msg"
+sh scripts/check-public.sh --message "$work/msg" 2>/dev/null; expect "message that starts like a DER header passes" 0 $?
+GIT_AUTHOR_NAME=$(printf '0\303\251 test') git commit -q --allow-empty -m clean
+sh scripts/check-public.sh --range tip HEAD 2>/dev/null;      expect "author name that starts like a DER header passes" 0 $?
+# A PuTTY private key file (puttygen), encrypted or not, is text: its first line marks it.
+staged "PuTTY key file, version 3"    1 docs/k.md 'P\165TTY-User-Key-File-3: ssh-ed25519\nEncryption: none\n'
+staged "PuTTY key file, version 2"    1 docs/k.md 'P\165TTY-User-Key-File-2: ssh-rsa\nEncryption: none\n'
+staged "text that names PuTTY passes" 0 docs/k.md 'Use P\165TTY or OpenSSH to connect.\n'
+# The text form of a private key (openssl pkey -text -noout, openssl rsa -text -noout): its first
+# line, or a line that holds only the name of a private value. Made-up values, real line forms.
+staged "OpenSSL text of an EC key"       1 docs/k.md 'Private-\113ey: (256 bit)\npriv:\n    3a:1f:07\npub:\n    04:aa:bb\nASN1 OID: prime256v1\n'
+staged "OpenSSL text of an RSA key"      1 tests/fixtures/k.cer 'Private-\113ey: (2048 bit, 2 primes)\nmodulus:\n    00:c3:5e\npublicExponent: 65537 (0x10001)\nprivateExponent:\n    4f:21\nprime1:\n    00:e1\n'
+staged "OpenSSL text of an Ed25519 key"  1 docs/k.md 'ED25519 Private-\113ey:\npriv:\n    9d:61:b1\npub:\n    d7:5a:98\n'
+staged "RSA text without its first line" 1 docs/k.md 'modulus:\n    00:c3:5e\npublicExponent: 65537 (0x10001)\nprivat\145Exponent:\n    4f:21\n'
+staged "EC text without its first line"  1 docs/k.md 'pri\166:\n    3a:1f:07\npub:\n    04:aa:bb\n'
+staged "DH text without its first line"  1 docs/k.md '    privat\145-key:\n        3a:1f:07\n'
+staged "first line of the text form, then a public value" 1 docs/k.md 'Private-\113ey: (2048 bit, 2 primes)\nmodulus:\n    00:c3:5e\n'
+staged "first line of the text form, with no size"      1 docs/k.md 'X25519 Private-\113ey:\n    9d:61:b1\n'
+staged "RSA text, the second prime only"  1 docs/k.md 'prim\1452:\n    00:c7:0d\n'
+staged "ML-KEM text, the seed only"       1 docs/k.md 'see\144:\n    01:02:03\n'
+staged "ML-KEM text, the private key only" 1 docs/k.md '\144k:\n    03:04:05\n'
+staged "EC text saved with CRLF line ends" 1 docs/k.md 'pri\166:\r\n    3a:1f:07\r\n'
+staged "a name of a private value with its value on the line passes" 0 docs/k.md 'seed: 42\ndk: none\n'
+staged "OpenSSL text of a public key passes" 0 docs/k.md 'Public-Key: (256 bit)\npub:\n    04:aa:bb\nASN1 OID: prime256v1\n'
+staged "text that names the private lines passes" 0 docs/k.md 'Its first line, Private-\113ey: here, comes before priv: or privateExponent: and the value.\nA line of a dump ends with priv:\n'
+# Each form of the rule in full: PBES1 (PKCS#5 v1.5), a PKCS#12 PBE other than 3-key 3DES, and
+# a DSA key in PKCS#8, whose parameters have a long length.
+derkey "encrypted PKCS#8 (PBES1)"             1 tests/fixtures/k.bin 3081b0301b06092a864886f70d010503300e
+derkey "encrypted PKCS#8 (PKCS#12 PBE, 2-key 3DES)" 1 tests/fixtures/k.bin 3081b1301c060a2a864886f70d010c0104300e
+derkey "PKCS#8 DSA key"                       1 tests/fixtures/k.der 3082025c0201003082023506072a8648ce380401
+# od reads the first bytes: when it fails, nothing is checked, so the run stops with exit 2.
+mkdir -p "$work/od-stub"; printf '#!/bin/sh\nexit 1\n' > "$work/od-stub/od"; chmod +x "$work/od-stub/od"
+mkdir -p docs; echo clean > docs/od.md; git add -f docs/od.md
+err=$(PATH="$work/od-stub:$PATH" sh scripts/check-public.sh --staged 2>&1 >/dev/null); r=$?
+[ "$r" -eq 2 ] && case $err in *"cannot check: od failed"*) true ;; *) false ;; esac
+expect "an od that fails: exit 2, cannot check" 0 $?
+git rm -q --cached docs/od.md; rm -f docs/od.md
+mkdir -p tests/fixtures; printf "$(hex2oct 308187020100301306072a8648ce3d020106082a8648ce3d030107046d)" > tests/fixtures/k.cer
+git add -f tests/fixtures/k.cer
+expect_reason "DER key: the message says so" "tests/fixtures/k.cer: private key in DER form" sh scripts/check-public.sh --staged
+git rm -q --cached tests/fixtures/k.cer; rm -f tests/fixtures/k.cer
 printf '# /\125sers/mrossi/x\nFix\n' > "$work/msg"
 sh scripts/check-public.sh --message "$work/msg" 2>/dev/null; expect "path in a # line of the message" 1 $?
 # B4: author and committer identity are published too.
@@ -280,6 +385,18 @@ expect_reason "range: new branch, not on remote" "docs/leak.md: email address" s
 sh scripts/check-public.sh --range remote:origin main 2>/dev/null;  expect "range: nothing new" 0 $?
 sh scripts/check-public.sh --range nosuchrev HEAD 2>/dev/null; expect "range: bad base" 2 $?
 sh scripts/check-public.sh --range tip HEAD 2>/dev/null;      expect "range: tip only (leak removed)" 0 $?
+# The DER rule in ranges too: a key added then removed (each commit is read), and a key in the
+# tree of the tip (scheduled runs). The header is the PKCS#8 EC one of the DER tests above.
+new_repo
+base=$(git rev-parse HEAD); mkdir -p tests/fixtures
+printf "$(hex2oct 308187020100301306072a8648ce3d020106082a8648ce3d030107046d11223344)" > tests/fixtures/k.cer
+git add tests; git commit -qm add; git rm -q tests/fixtures/k.cer; git commit -qm remove
+expect_reason "range: DER key added then removed" "tests/fixtures/k.cer: private key in DER form" sh scripts/check-public.sh --range "$base" HEAD
+new_repo
+mkdir -p tests/fixtures docs
+printf "$(hex2oct 308187020100301306072a8648ce3d020106082a8648ce3d030107046d11223344)" > tests/fixtures/k.cer
+git add tests; git commit -qm add; echo note > docs/note.md; git add docs; git commit -qm note
+expect_reason "range: DER key in the tree of the tip" "tests/fixtures/k.cer: private key in DER form" sh scripts/check-public.sh --range tip HEAD
 
 # --- rules without a test until the second review --------------------------------------------
 new_repo

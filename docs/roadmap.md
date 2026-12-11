@@ -48,14 +48,16 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
   - revocation without a query per signature (R49);
   - no `--yes` or `--expect`;
   - `scripts/cleanup.sh` removes its safe leftovers without asking.
-- [ ] 0.3 Fixture generator `scripts/make-fixtures.sh` (Homebrew `openssl@3`, OpenSSL 3.2 or later):
+- [x] 0.3 Fixture generator `scripts/make-fixtures.sh` (Homebrew `openssl@3`, OpenSSL 3.2 or later):
   test CA, signers, simple `.p7m`/`.p7s`, a test TSA and its RFC 3161 tokens (`openssl ts`).
   Synthetic identities only: `Mario Rossi Test` and `Maria Rossi Test`. Private keys are never
   committed. The script makes them in a private temporary folder and removes them at exit; they are
   never kept, not even in `target/`. Its output is committed in `tests/fixtures/`: the signed text
-  and eight DER files, no key. Its tests run in the pre-commit hook when `scripts/` or `.githooks/`
-  change, and in the macOS and Linux jobs of CI. Without OpenSSL 3.2 the hook refuses the commit and
-  says what is missing (owner's decision, 2026-12-07). The script and its tests find `openssl@3`
+  and eight DER files, no key. Its tests run in the pre-commit hook when `scripts/`, `.githooks/`
+  or `tests/fixtures/` change (owner's decision for `tests/fixtures/`, 2026-12-08), and in the
+  macOS and Linux jobs of CI. They also check the committed fixtures: the files, no key, and that
+  they still verify. Without OpenSSL 3.2 the hook refuses the commit and says what is missing
+  (owner's decision, 2026-12-07). The script and its tests find `openssl@3`
   through `brew`. A hook started without `brew` in PATH, as from a GUI git client, an editor or an
   agent, first adds `/opt/homebrew/bin` and `/usr/local/bin` to PATH. git runs its hooks, and GitHub
   Actions its steps, with PIPE ignored. So the hook and CI start the tests through
@@ -66,8 +68,8 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
   - Known limits:
     - the Windows job does not run the tests. Their checks of folder and key file modes
       (`drwx------`, `-rw-------`) assume POSIX modes, which NTFS does not have; nobody ran them on
-      Windows. The pre-commit hook still runs them on Windows when `scripts/` or `.githooks/`
-      change, so a commit of those files from Windows is likely to be refused;
+      Windows. The pre-commit hook still runs them on Windows when `scripts/`, `.githooks/` or
+      `tests/fixtures/` change, so a commit of those files from Windows is likely to be refused;
     - Ctrl-C reaches the whole process group, `mktemp` too. It can stop `mktemp` after `mktemp` made
       its folder but before it printed the name. That empty folder then stays, in `TMPDIR` or in
       OUT;
@@ -106,7 +108,62 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       run fails or uses it. Give `OPENSSL` as a path to avoid it;
     - on Windows only, the 3 hook checks of a PATH without `openssl` are skipped with a note. They
       need symbolic links, and Git for Windows copies files instead. The macOS and Linux jobs run
-      them, and there a skip counts as a failure. The owner confirmed this limit on 2026-12-09.
+      them, and there a skip counts as a failure. The owner confirmed this limit on 2026-12-09;
+    - `check-public.sh` finds a private key in DER form only at the start of a file. A key placed
+      after other bytes passes, under any allowed path: the allowlist checks names, not content.
+      A search of the whole file would refuse v2 CRLs, which hold the same bytes after their start.
+      In `tests/fixtures/` the fixture suite covers the gap, and the hook runs it on every change
+      there. The suite reads the working tree, so the hook refuses a commit when that folder has
+      changes not staged or untracked files: the suite then checks what is committed. It checks
+      that the folder holds exactly the expected files and that `README.md` is text only. Each DER
+      file must be one object, with the ASN.1 skeleton of the same file made by a fresh run (depth
+      and tag of each object), and the sizes of its values within 8 bytes. The margin covers the
+      ECDSA signatures, which change size between runs; the smallest private key in DER that
+      OpenSSL reads is 30 bytes. So an extra object anywhere, such as an unsigned attribute
+      holding a name or a key, or a value grown to hold a key, fails. The owner accepted this
+      limit on 2026-12-10, as an exception to the hybrid rule (roadmap 0.4);
+    - in `check-public.sh`, no test notices the content type of PKCS#12
+      (`06092a864886f70d01070[12]`) replaced by any `06`. That change only refuses more files.
+      The owner accepted this limit on 2026-12-10 (roadmap 0.4);
+    - `check-public.sh` does not detect a private key in a binary form that is not DER, such as
+      PVK or MSBLOB (Microsoft formats), which `openssl rsa -outform PVK` or `-outform MSBLOB`
+      writes. In `tests/fixtures/` the fixture suite refuses any file beyond the nine; under the
+      other allowed paths such a key needs a text name chosen on purpose (owner's decision,
+      2026-12-11: "Known limit", translated, roadmap 0.4);
+    - `check-public.sh` refuses a file of explicit EC parameters, with no key (`openssl ecparam
+      -name prime256v1 -param_enc explicit -outform DER`, which starts `3081f7020101302c`): it
+      starts as PKCS#8 version 1 does. A false refusal, in the safe direction (owner's decision,
+      2026-12-10: "Yes, drop 'rare'", translated);
+    - a key header made by hand with lengths that are not minimal inside it passes
+      `check-public.sh`, for PKCS#8 and SEC 1: the version as `02 81 01 00`, or the length of the
+      algorithm OID. No test notices `der_huge` narrowed to `(8[5-9a-f]|ff)` (bytes 90 to fe), or
+      `(02010[013])?` narrowed to `(02010[03])?`. Only forms made by hand pass then (owner's
+      decision, 2026-12-11: "Fix these, then limit", translated);
+    - a private key re-encoded as text by a second tool is not detected in any text file, by
+      `check-public.sh` or by the fixture suite (`key_in`, README text only): an `openssl
+      asn1parse` dump of a key, a hex dump (`xxd`, `hexdump`, `od`), base64 of a DER key, a PEM
+      body without its marker lines (also pasted into `tests/fixtures/README.md`), or a JWK.
+      Other re-encodings found later are this limit too, with no new round (owner's decision,
+      2026-12-11: "General limit", translated, roadmap 0.4);
+    - the committed fixtures were made with OpenSSL 3.5.9, and the skeleton comparison was
+      checked with 3.5.9 and 3.5.5 only. Another OpenSSL 3.2 or later that writes another
+      skeleton makes the hook and CI refuse the fixtures: a failure in the safe direction, fixed
+      by making the fixtures again (owner's decision, 2026-12-10: "Yes, drop 'rare'",
+      translated);
+    - in `scripts/test-make-fixtures.sh`, `same_skeleton` and `near_sizes` compare only the
+      tags and the sizes of the values. A value replaced by other bytes of the same size, such
+      as text in a 20-byte key identifier or other TSTInfo fields, passes when the set is
+      re-signed on purpose with keys made by hand (owner's decision, 2026-12-11: "Fix these,
+      then limit", translated);
+    - a file of `tests/fixtures/` marked on purpose with `git update-index --assume-unchanged`
+      or `--skip-worktree` hides its changes from `git diff --quiet -- tests/fixtures`. The
+      pre-commit hook then lets the fixture tests read the file in the working tree while the
+      commit takes the staged one (owner's decision, 2026-12-11: "Fix these, then limit",
+      translated);
+    - from 2026-12-11, a form that no tool produces, and that someone must build on purpose to
+      get past a check, is a known limit: it is listed here, with no new review round. Real keys
+      and real data made by ordinary tools stay strict (owner's decision, 2026-12-11, roadmap
+      0.4).
   - Done when:
     - the script makes a test CA, signers, a `.p7m`, and a `.p7s` beside the file it signs;
     - it makes a test TSA and a time-stamp token for a signed file;
@@ -123,8 +180,9 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       (owner's decision, 2026-12-08);
     - "Which test data do we use?" in `docs/design.md` lists not-yet-valid certificates (owner's
       decision, 2026-12-08);
-    - each of its rules was broken on a copy, and a test failed. A summary file of these breakages,
-      committed with no local path, is the evidence (owner's decision, 2026-12-08).
+    - each of its rules was broken on a copy, and a test failed. The summary file
+      `docs/fixtures-breakages.md`, committed with no local path, is the evidence (owner's
+      decision, 2026-12-08).
 - [x] 0.4 Writing guide (`docs/writing.md`). Texts answer the reader's questions, with the
   answer first and short sentences. Code and commands stay verbatim. Texts use no machine-made
   patterns (after Wikipedia's "Signs of AI writing"). Rewrite README, design, roadmap,
@@ -178,7 +236,7 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       or the hooks are always fixed and tested. Rare edge cases of the developer script with none
       of those risks are listed as known limits in roadmap 0.3, with no test." On 2026-12-09 the
       owner decided that the rule goes into `CLAUDE.md` and into the reviewer prompt. The same
-      day the owner set its scope: "Tutti gli script di sviluppo", every developer script, in
+      day the owner set its scope, translated from Italian: "All the development scripts", in
       every step. A known limit goes into the roadmap step that finds it;
     - the fixtures commit of step 0.3, decided on 2026-12-08. `check-public.sh` detects DER
       private keys too. The pre-commit hook runs the generator tests when `tests/fixtures/`
@@ -189,15 +247,42 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       still refuses them, though audit 0016 (F1) found that the refusal did not fix the red Linux
       job. With standard output closed, `openssl` could open a private key file on descriptor 1,
       and text meant for the screen would go into it;
-    - the 3 hook checks of a PATH without `openssl`, decided on 2026-12-09: "Limite noto solo
-      Windows". They are skipped on Windows only, as a known limit in 0.3. Outside Windows a skip
-      makes the suite fail;
+    - the 3 hook checks of a PATH without `openssl`, decided on 2026-12-09. Translated from
+      Italian: "Known limit, Windows only". They are skipped on Windows only, as a known limit
+      in 0.3. Outside Windows a skip makes the suite fail;
     - moved points, decided on 2026-12-09. Points moved after the third minor round may pass over
       an unplanned fix commit of the same PR. They then go to the next planned commit (audit
       0016, F3);
     - where the answers on portable names (R32, R34), given on 2026-12-07, are committed,
       decided on 2026-12-09: separately in PR #6, after the fixtures commit. That commit also
-      updates "Before 1.1" in `docs/design.md`, and step 1.1, which says it waits for the owner.
+      updates "Before 1.1" in `docs/design.md`, and step 1.1, which says it waits for the owner;
+    - a DER private key that does not start its file, decided on 2026-12-10. Translated from
+      Italian: "Known limit, covered by the fixtures". `check-public.sh` keeps reading only the
+      start of each file: a search of the whole file would refuse v2 CRLs. In `tests/fixtures/`
+      the fixture suite covers the gap: each DER file must have the ASN.1 skeleton and the value
+      sizes of a fresh run, and the hook runs the suite with that folder as in the index. Roadmap
+      0.3 lists the limit. The hybrid rule always tests private keys: this limit is an exception
+      to it, decided by the owner;
+    - a missing test of `check-public.sh`, decided on 2026-12-10. Translated from Italian: "Yes,
+      drop 'rare'". No test notices the PKCS#12 content type replaced by any `06`, a change that
+      only refuses more files. Roadmap 0.3 lists it as a known limit, with no test;
+    - forms built by hand, decided on 2026-12-11. Translated from Italian: "Fix these, then
+      limit". The findings of round 5 of the review of the fixtures commit are fixed. From round
+      6 on, a form that no tool produces, and that someone must build on purpose to get past a
+      check, becomes a known limit in roadmap 0.3, with no new round. Real keys and real data
+      made by ordinary tools stay strict;
+    - private keys in PVK or MSBLOB form, decided on 2026-12-11. Translated from Italian: "Known
+      limit". `check-public.sh` does not detect these Microsoft binary forms, though `openssl rsa`
+      writes them with ordinary options. In `tests/fixtures/` the fixture suite refuses any file
+      beyond the nine; elsewhere such a key needs a text name chosen on purpose. Roadmap 0.3
+      lists the limit, with no test;
+    - private keys re-encoded as text by a second tool, decided on 2026-12-11. Translated from
+      Italian: "General limit". An `openssl asn1parse` dump of a key, a hex dump such as `xxd`,
+      `hexdump` or `od`, base64 of a DER key, a PEM body without its marker lines, or a JWK is
+      not detected in any text file, by `check-public.sh` or by the fixture suite. Roadmap 0.3
+      lists one general limit, with no test. Findings of other re-encodings are classified as
+      this limit, with no new round. The hybrid rule always tests private keys: this limit is
+      an exception to it, decided by the owner.
 
   The questions these decisions opened are in "What is still open?" in `docs/design.md`. Each
   names the roadmap step that needs the answer: 1.1, 1.2, 1.4, 1.5, 1.6, 1.7, 2.4, 3.1, 3.2,

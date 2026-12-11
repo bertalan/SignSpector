@@ -2,6 +2,7 @@
 # Enabled with: git config core.hooksPath .githooks
 # Blocks the commit if anything unfit for a public repository is staged, or if formatting, lints or tests fail.
 # Note: fmt/clippy/tests run on the working tree, not on the index (partial staging is not checked).
+# tests/fixtures/ is the exception: it must match the index, see below.
 set -e
 
 # The repository is public: no personal data, keys or unexpected files (allowlist + content scan).
@@ -15,11 +16,24 @@ sh "$(git rev-parse --show-toplevel)/scripts/audit-status.sh" --gate-commit
 # silicon, then Intel Macs). Otherwise a Mac with OpenSSL 3.2 would be refused.
 command -v brew >/dev/null || PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
-# Changes to the rules themselves: run their tests.
-if git diff --cached --name-only | grep -Eq '^(scripts|\.githooks)/'; then
+# Changes to the rules themselves: run their tests. --no-renames lists both names of a rename,
+# so a file moved out of these folders counts too.
+if git diff --cached --name-only --no-renames | grep -Eq '^(scripts|\.githooks)/'; then
     sh "$(git rev-parse --show-toplevel)/scripts/test-scripts.sh"
     sh "$(git rev-parse --show-toplevel)/scripts/test-cleanup.sh"
     sh "$(git rev-parse --show-toplevel)/scripts/test-hooks.sh"
+fi
+# The fixture tests also run when the fixtures change (owner's decision, 2026-12-08).
+if git diff --cached --name-only --no-renames | grep -Eq '^(scripts|\.githooks|tests/fixtures)/'; then
+    # The fixture tests read the working tree, not the index. A change to tests/fixtures/ that is
+    # not staged, or an untracked file there, would let a staged file go in untested: refuse.
+    untracked=$(git ls-files --others --exclude-standard -- tests/fixtures)
+    if ! git diff --quiet -- tests/fixtures || [ -n "$untracked" ]; then
+        echo "Error: tests/fixtures/ differs from the index (changes not staged, or untracked files)." >&2
+        echo "The fixture tests read the working tree, so they would not test what is committed." >&2
+        echo "Stage these changes or remove them, then commit again." >&2
+        exit 1
+    fi
     # Needs OpenSSL 3.2 or later. Without it the run fails and names what is missing: no skip.
     # git runs this hook with PIPE ignored: run-fixture-tests.sh starts the fixture tests with
     # PIPE at its default action, through perl. CI starts them the same way.

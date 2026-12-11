@@ -261,10 +261,24 @@ hook_commit -m "touch hooks";                          expect "pre-commit: commi
 [ -f "$work/ran-test-scripts.sh" ];                    expect "pre-commit: script tests run when hooks change" 0 $?
 [ -f "$work/ran-test-make-fixtures.sh" ];              expect "pre-commit: fixture tests run when hooks change" 0 $?
 rm -f "$work"/ran-*
-echo z > docs/z2.md; git add docs
-hook_commit -m "docs only"
+# Other changes: a doc, and a test outside tests/fixtures/.
+echo z > docs/z2.md; mkdir -p tests; echo 'fn x() {}' > tests/x.rs; git add docs tests
+hook_commit -m "docs and a test outside tests/fixtures"
 [ ! -e "$work/ran-test-scripts.sh" ];                  expect "pre-commit: no script tests for other changes" 0 $?
 [ ! -e "$work/ran-test-make-fixtures.sh" ];            expect "pre-commit: no fixture tests for other changes" 0 $?
+# A change to tests/fixtures/ runs the fixture tests only (owner's decision, 2026-12-08).
+mkdir -p tests/fixtures; echo fixture > tests/fixtures/x.txt; git add tests
+hook_commit -m "touch fixtures";                       expect "pre-commit: commit touching tests/fixtures allowed" 0 $?
+[ -f "$work/ran-test-make-fixtures.sh" ];              expect "pre-commit: fixture tests run when tests/fixtures changes" 0 $?
+[ ! -e "$work/ran-test-scripts.sh" ];                  expect "pre-commit: no script tests when only tests/fixtures changes" 0 $?
+rm -f "$work"/ran-*
+# The index check belongs to the fixture tests: a commit that does not run them (a doc only) is
+# allowed even when tests/fixtures/ has a change not staged and an untracked file.
+echo changed > tests/fixtures/x.txt; echo new > tests/fixtures/u.txt; echo d > docs/d3.md; git add docs
+PATH="$work/cargo-stub:$PATH" sh .githooks/pre-commit > /dev/null 2>&1
+expect "pre-commit: a doc only, tests/fixtures/ not as in the index, allowed" 0 $?
+[ ! -e "$work/ran-test-make-fixtures.sh" ];            expect "pre-commit: a doc only, tests/fixtures/ not as in the index, no fixture tests" 0 $?
+git checkout -q -- tests/fixtures/x.txt; rm -f tests/fixtures/u.txt docs/d3.md; git reset -q -- docs; rm -f "$work"/ran-*
 # The real fixture tests on a machine without OpenSSL 3.2: they cannot run, so the commit is
 # refused, and the message says what is missing. A skip would let a change pass unchecked.
 cp "$top/scripts/test-make-fixtures.sh" scripts/; git add scripts
@@ -343,6 +357,80 @@ refused "pre-commit without a perl that runs: refused" $?
 case $err in *"Error: "*perl*) r=0 ;; *) r=1 ;; esac
 expect "pre-commit without a perl that runs: the message names perl" 0 $r
 rm -f "$work"/ran-* "$work/pipe-status"
+
+# A file renamed out of tests/fixtures/ or scripts/ changes them too: git lists a rename under
+# its new name only, so the hook must ask for both names.
+new_repo
+printf '#!/bin/sh\ntouch "%s/ran-$(basename "$0")"\n' "$work" > scripts/test-scripts.sh
+for t in test-cleanup.sh test-hooks.sh test-make-fixtures.sh; do cp scripts/test-scripts.sh "scripts/$t"; done
+mkdir -p tests/fixtures; echo "fixtures" > tests/fixtures/README.md; echo "# extra" > scripts/extra.sh
+git add scripts tests; raw_commit -m "fixtures and an extra script"; rm -f "$work"/ran-*
+git mv tests/fixtures/README.md docs/fixtures-readme.md
+hook_commit -m "rename out of tests/fixtures";        expect "pre-commit: rename out of tests/fixtures allowed" 0 $?
+[ -f "$work/ran-test-make-fixtures.sh" ];              expect "pre-commit: fixture tests run for a rename out of tests/fixtures" 0 $?
+rm -f "$work"/ran-*
+git mv scripts/extra.sh docs/extra.md
+hook_commit -m "rename out of scripts";               expect "pre-commit: rename out of scripts allowed" 0 $?
+[ -f "$work/ran-test-scripts.sh" ];                    expect "pre-commit: script tests run for a rename out of scripts" 0 $?
+rm -f "$work"/ran-*
+# The fixture tests read the working tree, not the index: when tests/fixtures/ differs from the
+# index, a staged file would be committed untested. So the hook refuses, and says why.
+index_refusal() { # index_refusal <stderr>: true when it holds the three lines of the refusal
+    case $1 in
+        *"tests/fixtures/ differs from the index"*"would not test what is committed."*"Stage these changes or remove them, then commit again."*) return 0 ;;
+    esac
+    return 1
+}
+echo "staged" > tests/fixtures/x.txt; git add tests; echo "not staged" > tests/fixtures/x.txt
+err=$(PATH="$work/cargo-stub:$PATH" sh .githooks/pre-commit 2>&1 >/dev/null)
+refused "pre-commit: tests/fixtures/ with a change not staged refused" $?
+index_refusal "$err"; r=$?
+expect "pre-commit: tests/fixtures/ not staged, the message says so" 0 $r
+echo "staged" > tests/fixtures/x.txt; echo "new" > tests/fixtures/y.txt
+err=$(PATH="$work/cargo-stub:$PATH" sh .githooks/pre-commit 2>&1 >/dev/null)
+refused "pre-commit: tests/fixtures/ with an untracked file refused" $?
+index_refusal "$err"; r=$?
+expect "pre-commit: tests/fixtures/ untracked, the message says so" 0 $r
+# Also when only scripts/ is staged: the fixture tests run, and read the same folder.
+git reset -q -- tests; echo "# note" >> scripts/test-scripts.sh; git add scripts
+err=$(PATH="$work/cargo-stub:$PATH" sh .githooks/pre-commit 2>&1 >/dev/null)
+refused "pre-commit: scripts staged, tests/fixtures/ untracked files refused" $?
+rm -f tests/fixtures/x.txt tests/fixtures/y.txt
+hook_commit -m "scripts, tests/fixtures/ as in the index"
+expect "pre-commit: tests/fixtures/ as in the index allowed" 0 $?
+rm -f "$work"/ran-*
+# A staged file of tests/fixtures/ removed from the working tree, or replaced there by a
+# symbolic link, differs from the index too: refused, with the same message.
+echo "c" > tests/fixtures/new.der; git add tests; rm tests/fixtures/new.der
+echo "# note d" >> scripts/test-scripts.sh; git add scripts
+err=$(PATH="$work/cargo-stub:$PATH" sh .githooks/pre-commit 2>&1 >/dev/null)
+refused "pre-commit: a staged file of tests/fixtures/ removed from the working tree refused" $?
+index_refusal "$err"; r=$?
+expect "pre-commit: tests/fixtures/ file removed, the message says so" 0 $r
+git reset -q -- tests/fixtures/new.der
+echo "t" > tests/fixtures/t.der; git add tests
+rm tests/fixtures/t.der; ln -s ../../docs/fixtures-readme.md tests/fixtures/t.der
+err=$(PATH="$work/cargo-stub:$PATH" sh .githooks/pre-commit 2>&1 >/dev/null)
+refused "pre-commit: a file of tests/fixtures/ replaced by a symbolic link refused" $?
+index_refusal "$err"; r=$?
+expect "pre-commit: tests/fixtures/ file now a link, the message says so" 0 $r
+rm tests/fixtures/t.der; git reset -q -- tests/fixtures/t.der; rm -f "$work"/ran-*
+# Only tests/fixtures/ must match the index: a change not staged elsewhere, or a file there that
+# git ignores (never committed), is no reason to refuse.
+echo "# note 2" >> scripts/test-scripts.sh; git add scripts; echo "changed" >> docs/fixtures-readme.md
+PATH="$work/cargo-stub:$PATH" sh .githooks/pre-commit > /dev/null 2>&1
+expect "pre-commit: a change not staged outside tests/fixtures/ allowed" 0 $?
+[ -f "$work/ran-test-make-fixtures.sh" ];              expect "pre-commit: a change not staged outside tests/fixtures/, fixture tests run" 0 $?
+git checkout -q -- docs/fixtures-readme.md; rm -f "$work"/ran-*
+printf '*.log\n' > .git/info/exclude; echo "log" > tests/fixtures/run.log
+PATH="$work/cargo-stub:$PATH" sh .githooks/pre-commit > /dev/null 2>&1
+expect "pre-commit: a file git ignores in tests/fixtures/ allowed" 0 $?
+rm -f tests/fixtures/run.log .git/info/exclude "$work"/ran-*
+echo "draft" > docs/untracked.md
+PATH="$work/cargo-stub:$PATH" sh .githooks/pre-commit > /dev/null 2>&1
+expect "pre-commit: an untracked file outside tests/fixtures/ allowed" 0 $?
+[ -f "$work/ran-test-make-fixtures.sh" ];              expect "pre-commit: an untracked file outside tests/fixtures/, fixture tests run" 0 $?
+rm -f docs/untracked.md "$work"/ran-*
 
 # --- commit-msg --------------------------------------------------------------------------------
 new_repo
