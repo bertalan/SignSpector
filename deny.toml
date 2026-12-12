@@ -37,7 +37,10 @@ deny = [
     { name = "zstd-sys" },
     { name = "bzip2-sys" },
     { name = "cmake" },
-    # `ring` (C + assembly, cross-compiles fine) is still to decide: see docs/design.md.
+    # `ring` (C + assembly, cross-compiles fine) is accepted as the one exception to "pure
+    # Rust" (owner's decision, 2026-12-11; docs/design.md, "Which exceptions are recorded?").
+    # It is not banned. Step 3.5 adds it as a dependency, for the list refresh; this comment
+    # records the reason.
 ]
 
 [sources]

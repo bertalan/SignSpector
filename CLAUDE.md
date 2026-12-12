@@ -1,9 +1,9 @@
 # SignSpector
 
-SignSpector finds signed and time-stamped files (`.p7m`, `.p7s`, `.tsd`, `.m7m`) under a folder.
-It verifies signatures and time stamps against the European trusted lists and writes an HTML
-report. On request it extracts the signed documents beside the originals. It runs on Windows,
-macOS and Linux.
+SignSpector finds signed and time-stamped files (`.p7m`, `.p7s`, `.tsd`, `.m7m`, `.tsr`) under a
+folder. It verifies signatures and time stamps against the European trusted lists and writes an
+HTML report. On request it extracts the signed documents beside the originals. It runs on
+Windows, macOS and Linux.
 
 It is a new project in Rust. It takes the idea of an earlier Windows-only tool by the same
 author (`p7m-extract`, in C#, kept outside this repository in `../SignSpector-legacy/`), but it
@@ -56,21 +56,19 @@ the CI workflow. There is no exception for "infrastructure".
      pushed alone. It goes with the commit that closes its findings. When no finding needs a
      commit, it goes with the next reviewed commit. So the head of a PR always has a verdict
      (owner's decision, 2026-11-27).
-   - Minor rounds have a limit. A minor round is an APPROVED round with minor points that can
-     all move. A round APPROVED with a point that never moves (see below) counts as CHANGES
-     NEEDED. The owner decided this on 2026-12-01 (audit 0014, F3). The first line of its
-     verdict comment then holds `CHANGES NEEDED.`, so that `scripts/merge-ready.sh` never reads
-     it as approved. The count is of the minor rounds before one commit. A CHANGES NEEDED round
-     in between does not restart it; the next commit starts a new count. After the third minor
-     round, the minor points left move on. Those of the third round move too. No new round runs
-     for them. They move to the next commit of the same PR when the author plans more commits in
-     it (owner's decision, 2026-11-24). They may pass over an unplanned fix commit of that PR,
-     and then go to the next planned one (owner's decision, 2026-12-09). Otherwise they move to
-     the first commit of the next PR.
-     A session that must end moves them earlier (see below). The verdict comment of that round
-     lists them as moved. The commit they move to fixes them or writes them into the roadmap
-     step that will fix them. For a point on the message of a pushed commit, that commit carries
-     the note.
+   - The first APPROVED round allows the commit, also when it lists minor points (owner's
+     decision, 2026-12-10: "Commit at the first APPROVED"). Its minor points, the ones that can
+     move, move on, and no new round runs for them. A round APPROVED with a point that never
+     moves (see below) counts as CHANGES NEEDED. The owner decided this on 2026-12-01 (audit
+     0014, F3). The first line of its verdict comment then holds `CHANGES NEEDED.`, so that
+     `scripts/merge-ready.sh` never reads it as approved. The minor points move to the next
+     commit of the same PR when the author plans more commits in it (owner's decision,
+     2026-11-24). They may pass over an unplanned fix commit of that PR, and then go to the
+     next planned one (owner's decision, 2026-12-09). Otherwise they move to the first commit of
+     the next PR. The verdict comment of that round lists them as moved. The commit they move
+     to fixes them or writes them into the roadmap step that will fix them. For a point on the
+     message of a pushed commit, that commit carries the note. The earlier limit of three
+     minor rounds before a commit no longer applies (owner's decision, 2026-12-10).
    - Some points never move: bugs, missing tests, and points on personal data, or on
      confirmation or writing files (R28–R34). They are fixed and reviewed before the commit. A
      test is missing when a rule of the code can be broken on a copy with every test still
@@ -79,16 +77,20 @@ the CI workflow. There is no exception for "infrastructure".
      A bug or a missing test becomes a new known limit only under the owner's "Hybrid rule".
      It holds for every developer script, in every step. A bug or a missing test that touches
      private keys, personal data, files written outside the script's output folder, or the
-     hooks is always fixed and tested. A bug or a missing test in a rare edge case with none
-     of those risks may instead be listed as a known limit, with no test, in the roadmap step
-     that finds it. The owner decided the rule on 2026-12-08 for `scripts/make-fixtures.sh`
-     (roadmap 0.3), and on 2026-12-09 extended it to every developer script.
-   - A session that must end before the rounds are done commits only an APPROVED tree with no
-     point that never moves. Its minor points then move as after the third minor round. They go
-     to the next commit of the same PR, or to the first commit of the next PR. The verdict
-     comment says so. Any other work stays uncommitted, with a state comment on the PR. The
-     owner decided this on 2026-11-26 (audit 0013, F1) and confirmed this wording on
-     2026-11-27.
+     hooks is always fixed and tested. Any other bug or missing test of a developer script,
+     with none of those risks, may instead be listed as a known limit, with no test, in the
+     roadmap step that finds it. The owner decided the rule on 2026-12-08 for
+     `scripts/make-fixtures.sh` (roadmap 0.3), and on 2026-12-09 extended it to every developer
+     script. On 2026-12-10 the owner dropped its limit to rare edge cases: "Yes, drop 'rare'".
+     A form that no tool produces, and that someone must build on purpose to get past a check
+     of a developer script or hook, is a known limit of the roadmap step that finds it, with no
+     new round, also when the check is on private keys. Real keys and real data made by
+     ordinary tools stay strict (owner's decisions, 2026-12-11: "Fix these, then limit", and
+     "In every step").
+   - A session that must end commits only an APPROVED tree with no point that never moves.
+     Its minor points move as above, and the verdict comment says so. Any other work stays
+     uncommitted, with a state comment on the PR. The owner decided this on 2026-11-26 (audit
+     0013, F1) and confirmed it on 2026-11-27.
    - The review leaves a trace of what it approved. The reviewer reports the tree of its
      staged copy (`git write-tree`). The verdict comment quotes it, with the subject line of the
      reviewed commit message. `scripts/merge-ready.sh` reads that form. The first line holds
@@ -167,11 +169,14 @@ do, references point to functions or options that never existed, work is left ha
   Merge it into `main` locally by fast-forward:
   `git switch main && git merge --ff-only step/x && git push`. The merged commits are the same
   ones CI checked, history stays linear and the pre-push hook runs. The GitHub merge button is
-  not used: it rewrites commits. One step is open at a time. Owner's decisions on requirements
-  taken while a step is open go into that step's branch. Its PR description lists them, and
-  roadmap 0.4 records them with their date (owner's decision, 2026-11-26, audit 0013, F3). A
-  session never ends with a draft PR without a comment saying its state and next step.
-  Abandoned work is closed with the reason, never left open.
+  not used: it rewrites commits. One step is open at a time: open means its branch is pushed,
+  with its PR. Steps are merged one at a time. Independent steps may be worked on before their
+  turn in parallel worktrees, with no pushed branch and no PR until then (owner's decision,
+  2026-12-10). Owner's decisions on requirements taken while a step is open go into that
+  step's branch. Its PR description lists them, and roadmap 0.4 records them with their date
+  (owner's decision, 2026-11-26, audit 0013, F3). A session never ends with a draft PR without
+  a comment saying its state and next step. Abandoned work is closed with the reason,
+  never left open.
 - Every 5 commits, a coherence audit by the `coherence-auditor` agent (Fable, a different model
   of equal or higher capability than the author's, fresh context, read-only). It checks
   requirements, tests and code against each other, the existence of every concrete reference,
@@ -271,8 +276,9 @@ files, accessibility, uninstall, malformed input, PowerShell and dependencies.
   translation layer, never hard-coded, and each new text gets its Italian translation in the
   same change.
 - `check` writes no document: only the report (HTML and JSON) and the tool's cache of trusted
-  lists and CRLs (R16). Documents come only from an extraction confirmed through R29: `extract`,
-  or the interactive end of a `check` run (R20). There is no `--apply`, `--yes` or `--expect`.
+  lists and CRLs, with the index and the lock file of the cache folder (R16). Documents come
+  only from an extraction confirmed through R29: `extract`, or the interactive end of a
+  `check` run (R20). There is no `--apply`, `--yes` or `--expect`.
 - Every command that changes files or the system shows the exact plan first. The one exception
   is `check` in an ordinary run from a script, which writes its report and the cache without a
   question (R16, R30).
@@ -310,7 +316,8 @@ files, accessibility, uninstall, malformed input, PowerShell and dependencies.
 - No PowerShell in anything the tool runs on Windows: company PCs force Constrained Language
   Mode.
 - Pure Rust dependencies, no OpenSSL (checked by `cargo deny`): one self-contained executable
-  per platform.
+  per platform. The one exception, `ring`, is recorded in `docs/design.md` ("Which exceptions
+  are recorded?").
 
 ## How do we build it?
 

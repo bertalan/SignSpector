@@ -1,10 +1,10 @@
 # SignSpector
 
-SignSpector checks signed and time-stamped files (`.p7m`, `.p7s`, `.tsd`, `.m7m`) in bulk. It
-verifies CAdES signatures and time stamps against the European trusted lists (Italy, Romania,
-France and every other country on the EU List of Trusted Lists). It writes an accessible HTML
-report and, on request, extracts the signed documents safely. It is built for Windows, macOS
-and Linux.
+SignSpector checks signed and time-stamped files (`.p7m`, `.p7s`, `.tsd`, `.m7m`, `.tsr`) in
+bulk. It verifies CAdES signatures and time stamps against the European trusted lists (Italy,
+Romania, France and every other country on the EU List of Trusted Lists). It writes an
+accessible HTML report and, on request, extracts the signed documents safely. It is built for
+Windows, macOS and Linux.
 
 > Status: early development. Nothing is usable yet. We build the project step by step, test
 > first. The [roadmap](docs/roadmap.md) shows what is done and what comes next.
@@ -12,8 +12,8 @@ and Linux.
 ## What does it do?
 
 It checks every signed or time-stamped file in a folder and writes one report. Offices receive
-and archive CAdES `.p7m`, detached `.p7s` and time-stamped `.tsd` and `.m7m` files, often
-nested several layers deep. Opening them one by one is slow and tells little about the
+and archive CAdES `.p7m`, detached `.p7s` and time-stamped `.tsd`, `.m7m` and `.tsr` files,
+often nested several layers deep. Opening them one by one is slow and tells little about the
 signatures.
 
 For each folder, SignSpector:
@@ -45,7 +45,8 @@ cannot damage them:
 
 - `check` writes no document. It writes only the HTML report (in each folder, or at the
   `--report` path you name), the JSON file of `--json`, and its own cache of trusted lists and
-  CRLs. Documents are written only by an extraction you ask for and confirm.
+  CRLs, with the index and the lock file of the cache folder. Documents are written only by an
+  extraction you ask for and confirm.
 - After you choose a folder, it only counts: the signed or time-stamped files (the tool calls
   them "files to process") and the files of any kind. Then it asks before analysing.
 - Writing documents needs a second confirmation on the complete write plan: you type the
@@ -70,11 +71,13 @@ cannot damage them:
   Everything else stops and says that a person must confirm.
 - Originals are read-only. They are never modified, moved or renamed.
 - Nothing is ever overwritten, not even an earlier report. Every file is created with an
-  exclusive "create new" operation, so the operating system itself refuses to overwrite. A
-  document, report or JSON file whose name is taken gets the next free name, for example
-  `x (1).pdf`. A menu entry that is not SignSpector's is reported and left alone. The only files
-  ever replaced are the tool's own cache and its list of what it installed; the full rule is R31
-  in [docs/design.md](docs/design.md).
+  exclusive "create new" operation, so the operating system itself refuses to overwrite. The
+  one exception is the empty lock file in each of the tool's own folders, which is opened or
+  created but never written. A document, report or JSON file whose name is taken gets the next
+  free name, for example `x (1).pdf`. A menu entry that is not SignSpector's is reported and
+  left alone. The only files ever replaced are three kinds of the tool's own files: its cache,
+  its list of what it installed, and the index of each of its folders. The full rule is R31 in
+  [docs/design.md](docs/design.md).
 - Extracted documents are never written outside the chosen folder. File names taken from the
   signed files are made valid on Windows, macOS and Linux at once. They have no forbidden
   characters and are never a reserved name. A new name never differs from another name in its
@@ -82,7 +85,8 @@ cannot damage them:
 - Every extracted document is recorded in the report with its SHA-256. An extraction never
   rewrites an earlier report: it writes a new one. `signspector undo` removes only the files
   that are still identical to what SignSpector wrote.
-- `signspector uninstall` removes only what SignSpector installed, and never user data.
+- `signspector uninstall` removes only what SignSpector installed, and never user data. In its
+  own folders it removes only the files it wrote there; any other file is listed and left.
 
 ## Is it accessible?
 
@@ -104,7 +108,8 @@ languages can be added without code changes.
 ## Which platforms will it run on?
 
 Windows, macOS and Linux, with one self-contained executable per platform. It is written in
-pure Rust: no OpenSSL, no runtime to install.
+pure Rust (one recorded exception, `ring`: see `docs/design.md`): no OpenSSL, no runtime to
+install.
 
 | Platform | Package |
 |---|---|
@@ -135,6 +140,8 @@ the cache without a question.
   is No.
 - In scripts, these commands refuse. `--plan` shows the plan and stops.
 - From the context menu, the same confirmations appear in a window, with the focus on Cancel.
+  A run that must wait for another SignSpector run that is using the tool's own cache folder
+  says so in a window too, with Cancel.
 
 There is no `--apply`, `--yes` or `--expect`.
 

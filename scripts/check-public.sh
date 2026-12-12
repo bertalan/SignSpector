@@ -19,11 +19,12 @@
 # fixtures must be DER), a private key in DER form that does not start its file (any allowed path;
 # in tests/fixtures/ the fixture suite covers it: each DER file there must have the ASN.1 skeleton
 # and the value sizes of the same file made by a fresh run, and the pre-commit hook runs the suite
-# with that folder as in the index, roadmap 0.3), a private key in a binary form that is not DER
-# (PVK, MSBLOB; owner's decision of 2026-12-11), a key header made by hand with lengths that are
-# not minimal inside it (such as the version as 02 81 01 00), a private key re-encoded as text by
-# a second tool (asn1parse, a hex dump such as xxd, hexdump or od, base64 of DER, a PEM body
-# without its marker lines, JWK; owner's decision of 2026-12-11), branch names;
+# with that folder as in the index, roadmap 0.3), a private key in any form other than DER, PEM,
+# OpenSSH, PuTTY or the text form of openssl (such as PVK, MSBLOB, a binary GnuPG secret key, a
+# JKS keystore, an age key line; owner's decisions of 2026-12-11), a key header made by hand with
+# lengths that are not minimal inside it (such as the version as 02 81 01 00), a private key
+# re-encoded as text by a second tool (asn1parse, a hex dump such as xxd, hexdump or od, base64 of
+# DER, a PEM body without its marker lines, JWK; owner's decision of 2026-12-11), branch names;
 # at commit time, text below a hand-typed copy of git's scissors block (pre-push catches it).
 # Review remains necessary.
 # Refused although they hold no key: bare CMS CompressedData, EncryptedData or DigestedData (no

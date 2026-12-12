@@ -13,9 +13,31 @@ On a copy of the repository files outside the repository, never in the working t
 was broken in the copy, then the copy's own suite ran: `scripts/test-make-fixtures.sh` under
 `sh` and `dash`, or `scripts/test-scripts.sh`, or `scripts/test-hooks.sh`. A breakage counts as
 noticed when at least one check failed. The tables give one failed check for each breakage, by
-the name the suite printed at the time; some checks were renamed later. The breakages ran in the
-author's work and in the reviews of PR #6, from 2026-12-07 to 2026-12-11. Test keys for the
+the name the suite printed at the time. They leave out the name of the shell, `sh, ` or `dash, `,
+that `scripts/test-make-fixtures.sh` prints in front of most of its checks. The breakages ran in
+the author's work and in the reviews of PR #6, from 2026-12-07 to 2026-12-11. Test keys for the
 breakages were made in temporary folders and removed after the run.
+
+Some checks were renamed later. A row whose breakage ran before the rename gives the old name;
+a row whose breakage ran after it gives the new one. So the check on standard output closed has
+its new name in the row "no check that standard output is open" and its old name in the row
+"the made: lines printed outside a subshell". The old names and the names now:
+
+- `OUT a/../b: exit 2, refused before anything is made` and
+  `OUT with a newline: exit 2, refused before anything is made`: now one check for each form of
+  a grid, `OUT '<form>': refused, exit 2, says why, nothing made`, such as `OUT 'x/../y'` and
+  `OUT 'a\n/b'`;
+- `standard output closed: exit 2, OUT not made, no made: line`: now
+  `standard output closed: exit 2, refused before any key, OUT not made, no made: line`;
+- `PATH without brew: the other entries stay, in order`: now
+  `PATH without brew: the other entries stay, in order (Git for Windows: /mingw64/bin, /cmd)`;
+- `run-fixture-tests.sh: started with PIPE ignored, the tests start with PIPE at its default
+  action`: now the same name followed by `; their exit status is its own`.
+
+A few cells name two checks in one, such as
+`skip of a PATH without openssl, outside Windows: one failure (on Windows: a note)`, for
+`..., outside Windows: one failure` and `..., on Windows: a note, no failure`. Others describe a
+group of checks, such as "the skeleton check of the small DER files for that rule".
 
 ## Which breakages of the arguments and OUT did the tests notice?
 
@@ -118,7 +140,7 @@ breakages were made in temporary folders and removed after the run.
 
 | Breakage on a copy | Check that failed |
 |---|---|
-| no signal trap | dash, stopped by a signal: temporary folder removed |
+| no signal trap | stopped by TERM: temporary folder removed, and the same check for each signal |
 | HUP, INT, QUIT, ABRT, ALRM, PIPE, TERM, USR1 or USR2 left out of the signals it traps (one breakage each) | stopped by that signal: exit 2, OUT not made |
 | USR2 left out of the signals it traps, as the suite reads them | the signals it traps: read from the script, the nine of its header among them |
 | the `signals=` line in double quotes, so the suite reads nothing | the signals it traps: read from the script, the nine of its header among them |

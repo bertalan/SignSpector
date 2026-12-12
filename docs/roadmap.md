@@ -125,11 +125,14 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
     - in `check-public.sh`, no test notices the content type of PKCS#12
       (`06092a864886f70d01070[12]`) replaced by any `06`. That change only refuses more files.
       The owner accepted this limit on 2026-12-10 (roadmap 0.4);
-    - `check-public.sh` does not detect a private key in a binary form that is not DER, such as
-      PVK or MSBLOB (Microsoft formats), which `openssl rsa -outform PVK` or `-outform MSBLOB`
-      writes. In `tests/fixtures/` the fixture suite refuses any file beyond the nine; under the
-      other allowed paths such a key needs a text name chosen on purpose (owner's decision,
-      2026-12-11: "Known limit", translated, roadmap 0.4);
+    - `check-public.sh` detects a private key only in DER, PEM, OpenSSH or PuTTY form, or in the
+      text form of `openssl`. A key in any other form is not detected. Examples: PVK or MSBLOB
+      (Microsoft formats), which `openssl rsa -outform PVK` or `-outform MSBLOB` writes, a binary
+      GnuPG secret key, a JKS keystore, an `age` key line. In `tests/fixtures/` the fixture suite
+      refuses any file beyond the nine; under the other allowed paths a binary key needs a text
+      name chosen on purpose, and a key line in text passes in any text file (owner's decisions,
+      2026-12-11: "Known limit" for PVK and MSBLOB, then "Widen the entry", translated, roadmap
+      0.4);
     - `check-public.sh` refuses a file of explicit EC parameters, with no key (`openssl ecparam
       -name prime256v1 -param_enc explicit -outform DER`, which starts `3081f7020101302c`): it
       starts as PKCS#8 version 1 does. A false refusal, in the safe direction (owner's decision,
@@ -216,7 +219,18 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       `.pdf` gives `_.pdf`. An extension is kept whole only up to 32 bytes after its dot. A name
       left empty becomes `document`. Each forbidden character becomes `_`, and invalid UTF-8 gives
       one `_` for each invalid part. `CON .pdf`, `CONIN$` and `CONOUT$` are reserved too. The
-      `(n)` of R17 goes before the extension: `_.pdf` gives `_ (1).pdf`.
+      `(n)` of R17 goes before the extension: `_.pdf` gives `_ (1).pdf`;
+    - the answers on portable names (R32, R34), decided on 2026-12-07. Reserved names are
+      judged in any case, "Unicode too": in Unicode uppercase, and `İ` counts as `I`. So
+      `CONıN$` and `CONİN$` are "both reserved". NFC runs again after the uppercase ("Yes, NFC
+      again"), so `coni`, U+0307 and `n$` is reserved. The bidirectional controls
+      U+202A–U+202E and U+2066–U+2069 become `_`; other format characters stay. HFS+ is a
+      target ("Yes, count NFD too"): a name also has at most 255 UTF-16 units in NFD, counted
+      in the standard NFD of Unicode ("Standard NFD"). A `(n)` variant past the limits is cut
+      at the end of the part before ` (n)` ("Yes, cut at the end"). The eight details the
+      author added to R32 are confirmed. R34 tests an envelope named `.pdf.p7m` and one whose
+      name starts with `-` end to end ("Two end-to-end cases + unit tests"). The other cases of
+      R32 stay unit tests of steps 1.1 and 1.2;
     - the fixture generator of step 0.3, decided on 2026-12-07. The answers are translated from
       Italian. Where do the fixtures live? "Committed in tests/fixtures/": the nine files it makes,
       never a key. Where do its tests run? "Only the macOS job + pre-commit on the Mac". The
@@ -255,7 +269,8 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
       0016, F3);
     - where the answers on portable names (R32, R34), given on 2026-12-07, are committed,
       decided on 2026-12-09: separately in PR #6, after the fixtures commit. That commit also
-      updates "Before 1.1" in `docs/design.md`, and step 1.1, which says it waits for the owner;
+      removes the answered questions on names from `docs/design.md`, and updates step 1.1,
+      which said it waited for the owner;
     - a DER private key that does not start its file, decided on 2026-12-10. Translated from
       Italian: "Known limit, covered by the fixtures". `check-public.sh` keeps reading only the
       start of each file: a search of the whole file would refuse v2 CRLs. In `tests/fixtures/`
@@ -266,27 +281,183 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
     - a missing test of `check-public.sh`, decided on 2026-12-10. Translated from Italian: "Yes,
       drop 'rare'". No test notices the PKCS#12 content type replaced by any `06`, a change that
       only refuses more files. Roadmap 0.3 lists it as a known limit, with no test;
+    - the answers on translations, the walk, confirmation and the safe writer, decided on
+      2026-12-10. The answers are translated from Italian:
+      - translations (R27): "Embedded Fluent .ftl", one file per language. Dates and numbers:
+        "Pattern in the .ftl files", with no ICU4X. `--lang` with a code that has no
+        translation: "Refuse, exit 2". An operating system language with no translation falls
+        back to English;
+      - a file named exactly `.p7m` (R1a), in the owner's own words: "Analyse its content and
+        process it, flag it in the report. Something probably renamed it badly.";
+      - stand-alone time-stamp responses, `.tsr` (R5): "Yes, in 1.0", in step 3.7;
+      - a selected folder that is hidden, inside a hidden folder, or a symbolic link (R2, R19):
+        "The selected folder is always analysed". The rule on hidden names applies only to what
+        the walk finds. A selected link is followed, and the plan shows the real path;
+      - an answer that does not confirm, at the terminal (R13, R30): "Stop, exit 2; at the end
+        of a check the check's code stays". The question is not asked again;
+      - the typed number (R30): "Digits only, spaces at the sides allowed". Leading zeros are
+        allowed, separators are not, and the same rule holds in the dialog;
+      - a foreign file at a cache or manifest name (R31): "Private folder + exclusive rename";
+      - the report for a selected folder that is a symbolic link (R31): "In the real target,
+        shown in the plan";
+      - the pty crate of the pseudo-terminal tests (R34): `portable-pty`, the author's detail.
+        The author told the owner, who raised no objection;
+      - follow-up answers, the same day. Every bare name of R1a, in any letter case: "Yes, all
+        of them, capitals included". The flag on a bare name: "No, it is only a warning", so
+        the exit code stays (R13). `--report-lang` with no translation, and a run declined in a
+        dialog: "Yes, both with 2" (R27, R30). The private folder on Windows: "Owner = user, no
+        one else has write access; otherwise exit 2", under `%LOCALAPPDATA%`; mode `0700` on
+        macOS and Linux (R31). The author's details: `sys-locale` reads the OS language (R27);
+        a digit is ASCII `0`–`9`, and Unicode white space is trimmed at both ends (R30);
+    - two rules of the way of working, decided on 2026-12-10, now in `CLAUDE.md` and in the
+      reviewer prompt. "Commit at the first APPROVED": the first round APPROVED with minor
+      points allows the commit, and its minor points move to the next commit. The limit of
+      three minor rounds goes. "Yes, drop 'rare'": the Hybrid rule covers every bug or missing
+      test of a developer script with none of its risks, not only rare edge cases. The same day
+      the owner kept the coherence audit every 5 commits ("Keep every 5"). The owner also
+      answered "ok" to working on independent steps in parallel worktrees; steps are still
+      merged one at a time. `CLAUDE.md` says so: such a step has no pushed branch and no PR
+      until its turn. The owner confirmed that wording on 2026-12-11 ("Yes", translated);
     - forms built by hand, decided on 2026-12-11. Translated from Italian: "Fix these, then
       limit". The findings of round 5 of the review of the fixtures commit are fixed. From round
       6 on, a form that no tool produces, and that someone must build on purpose to get past a
       check, becomes a known limit in roadmap 0.3, with no new round. Real keys and real data
-      made by ordinary tools stay strict;
+      made by ordinary tools stay strict. Asked on the same day whether the rule holds beyond
+      0.3, the owner answered "In every step" (translated): it is a known limit of the step that
+      finds the form, also when the check is on private keys. `CLAUDE.md` (step 5) and the
+      reviewer prompt say so;
     - private keys in PVK or MSBLOB form, decided on 2026-12-11. Translated from Italian: "Known
       limit". `check-public.sh` does not detect these Microsoft binary forms, though `openssl rsa`
       writes them with ordinary options. In `tests/fixtures/` the fixture suite refuses any file
       beyond the nine; elsewhere such a key needs a text name chosen on purpose. Roadmap 0.3
-      lists the limit, with no test;
+      lists the limit, with no test. The same day the owner widened the entry, translated:
+      "Widen the entry". A private key in any form other than DER, PEM, OpenSSH, PuTTY or the
+      text form of `openssl` is not detected, for the same reason: a binary GnuPG secret key, a
+      JKS keystore or an `age` key line, for example. It is the same known limit, with no test;
     - private keys re-encoded as text by a second tool, decided on 2026-12-11. Translated from
       Italian: "General limit". An `openssl asn1parse` dump of a key, a hex dump such as `xxd`,
       `hexdump` or `od`, base64 of a DER key, a PEM body without its marker lines, or a JWK is
       not detected in any text file, by `check-public.sh` or by the fixture suite. Roadmap 0.3
       lists one general limit, with no test. Findings of other re-encodings are classified as
       this limit, with no new round. The hybrid rule always tests private keys: this limit is
-      an exception to it, decided by the owner.
+      an exception to it, decided by the owner;
+    - the test of the private folders (R31), decided on 2026-12-11. Translated from Italian:
+      "Only writing counts". On every system, each folder that holds the cache or the manifest
+      must be owned by the user who runs the tool, and no one else may write to it. Otherwise
+      the tool stops with exit code 2 and names the folder and the reason. A folder that others
+      may only read, such as mode `0755`, is accepted. A folder the tool makes gets mode `0700`
+      on macOS and Linux. R31 holds the rule, and R34 and step 1.7 test it;
+    - three more answers on the private folders and the exclusive rename (R31), decided on
+      2026-12-11 and translated from Italian. "No, like root": on Windows SYSTEM,
+      Administrators and TrustedInstaller do not count as someone else, as root does not on
+      macOS and Linux; any other user or group with write access stops the tool with exit code
+      2. "Yes, when elevated": on Windows the owner may be the user, Administrators or SYSTEM,
+      since a process run as administrator makes folders owned by Administrators; any other
+      owner stops the tool with exit code 2. "Exit 2, never a fallback": when the file system
+      does not support the exclusive rename, or the name is taken by a file the tool did not
+      make, the tool stops with exit code 2 and names the folder and the reason. It never falls
+      back to a plain rename, and never uses or replaces the foreign file, on a later run
+      either. R31 holds the answers, and R34 and step 1.7 test them;
+    - two more answers on the tool's own folders (R31), decided on 2026-12-11 and translated
+      from Italian. How the tool tells its own files from foreign ones: "Hash in an index".
+      Each folder that holds the cache or the manifest holds an index with the name and the
+      hash of every file the tool writes there. A file that is not in the index, or whose
+      hash differs, is foreign: never used or replaced, and the tool stops with exit code 2
+      and names the folder and the reason. A refused cache name: "Yes, exit 2". It stops the
+      tool with exit code 2, like every other case of R31, and no run goes on with the list
+      held in memory. Both questions are removed from "What is still open?". R31 holds the
+      answers, and R34 and step 1.7 test them. The same day the owner answered two follow-up
+      points, translated. The author's three details, one index per folder, the index updated
+      after each file the tool writes there, and the index as a third kind of replaced file in
+      two steps: "Yes, all three". An index replaced by a process that runs as the user:
+      "Known limit". Such processes can already write anything in the private folders, so R31
+      leaves them outside what the tool defends against, with no test and no new mechanism.
+      Two more answers the same day, translated. A run stopped between the rename of a file and
+      the update of the index: "Pending hash". The tool writes the new hash into the index as
+      pending before it renames the file, and marks it done after. A later run accepts a file
+      whose hash matches the recorded or the pending hash, and completes the index; any other
+      file stays foreign, exit code 2, untouched. The same holds at a first creation. Two runs
+      at once: "Lock, the second waits". A system file lock on the folder (`flock` or
+      `LockFileEx`), freed by the system if the process dies; a second run waits for it, says
+      so in the console, with no time limit. Asked the same day how to lock a folder on
+      Windows, where `LockFileEx` needs a file: "Lock file, everywhere". Each of the tool's
+      folders holds an empty lock file with a fixed name, locked with `flock` or `LockFileEx`,
+      the same on every system; R31 lists it among the files the tool writes, the index lists
+      it, and `uninstall` removes it (R40). Asked how a run started from the context menu shows
+      that it waits: "Dialog with Cancel". A native dialog says that it waits for another
+      SignSpector run on that folder, with a Cancel button and the focus on Cancel (R38);
+      Cancel stops the run with exit code 2, like any declined dialog, and the run goes on by
+      itself when the lock is free. R31 holds these answers; R34 and step 1.7 test them, and
+      step 5.2 tests the dialog. On how the first runs make the lock file: "Create-or-open,
+      before everything". Each run opens the lock file with create-if-missing, never writing
+      or truncating it, and locks it before anything else, so two first runs simply queue. It
+      must be an empty regular file, otherwise exit code 2. A missing index never makes it
+      foreign: the index is made later, under the lock. So the lock file no longer reaches its
+      name by the exclusive rename. SHA-256 as the hash, and keeping the lock until the last
+      write in the folder, are the author's details;
+    - answers to questions of later steps, decided on 2026-12-11 and translated from Italian.
+      They are in `docs/design.md`, and "What is still open?" drops or narrows each question:
+      - `ring` as the crypto provider of rustls ("Before 3.5"): "Yes, exception for ring". It
+        is the one exception to "pure Rust", recorded in "Which exceptions are recorded?";
+        step 3.5 adds it as a dependency; `deny.toml` does not ban it, and its comment there
+        records the reason;
+      - the company proxy ("Before 3.5"): "Don't know, plan WinHTTP". On Windows the list
+        refresh goes through WinHTTP, which uses the system proxy and the integrated login by
+        itself; macOS and Linux use rustls. Whether the proxy needs that login stays open;
+      - the fixed name of a national list (R47): "Two letters, valid". The territory code of
+        the LOTL is the name, accepted only as exactly two ASCII letters; a list with any
+        other code is skipped with a warning. Whether a list given with `--trust-list <file>`
+        is cached stays open;
+      - `EL` and `UK` in the LOTL (R45, R46): "Fixed map EL=GR, UK=GB". `--trust-lists`
+        accepts both forms;
+      - an embedded LOTL newer than a cached one (R47): "Higher number wins". The higher
+        sequence number wins, embedded or cached; on a tie the cache wins. R47 applies it to
+        every embedded list, the Italian one too: the author's detail;
+      - the first refresh (R44, R47): "NextUpdate passed". A list is refreshed only when the
+        `NextUpdate` of its embedded or cached copy has passed, so a first run offline works
+        with the embedded lists. R44 used to refresh "at the first run with network"; it now
+        follows R47;
+      - limits of list downloads (R47): "50 MB and 60 s per file". A list over 50 MB, or
+        slower than 60 seconds, is dropped with a warning, and the cached or embedded list is
+        used;
+      - Brainpool curves ("Before 3.1"): "Check on the corpus". The question stays open until
+        a run on the Windows PC over `tests/corpus/` counts the curves used, reporting counts
+        only, no data;
+      - the maker of not-yet-valid certificates, the former question of "Before 3.2": "Rust
+        test helpers", at test time with fixed dates, so no fixture expires or becomes valid
+        with the calendar;
+      - a certificate expired at the time of the check, with no time stamp proving an earlier
+        time (R9): "Not verifiable now". It is a warning, not an invalid signature, with the
+        source text "The signer's certificate expired on <date>. Without a time stamp, the
+        signature cannot be shown to predate the expiry." The signature is still checked and
+        reported;
+      - `uninstall` and files the tool did not write (R40, R43): "Leave and list the foreign
+        ones". It removes only the files the index lists, the index, the lock file and the
+        tool's own temporary files, known by their naming (then "Before 3.5", now "Before
+        1.7"); it lists any other file and leaves a folder that is not empty;
+    - three gaps found by the review on 2026-12-11, parked as open questions under the owner's
+      rule for the night, translated: "Register and move on". A new requirement question is
+      written under "What is still open?", the step waits for it, and work goes on. The three
+      are "Before 1.7" (what a run that only reads, such as `--plan`, does with the lock file,
+      a pending hash and a run writing at the same time), "Before 3.2" (the exit code of the
+      warning on an expired certificate) and "Before 5.3" (how `uninstall` removes a lock file
+      that a waiting run holds);
+    - three more gaps found by the review on 2026-12-12, parked as open questions under the
+      same rule for the night, "Register and move on". "Before 5.3" asks what `uninstall` and
+      `uninstall-menu` do with a foreign file, a listed file whose hash differs, and a
+      symbolic link or a folder at the manifest path; R31 makes only the other commands stop
+      with exit code 2 there. The part of the older "Before 5.1" question on those two
+      commands moved into it, so it is asked once. "Before 1.7" now also holds the three
+      questions moved from "Before 3.5", because step 1.7 needs them: how temporary files are
+      named, which non-regular files count at the tool's names, and what happens when a
+      private folder, or a folder above it, is a symbolic link (widened from the cache folder
+      to the folder of the manifest). "Before 1.7" also asks whether a symbolic link at the
+      lock file's name is refused with exit code 2, and the lock file opened without following
+      links.
 
   The questions these decisions opened are in "What is still open?" in `docs/design.md`. Each
-  names the roadmap step that needs the answer: 1.1, 1.2, 1.4, 1.5, 1.6, 1.7, 2.4, 3.1, 3.2,
-  3.5, 3.6, 3.7, 3.9, 4.2, 4.4, 5.1, 5.2, 5.3, 7.1.
+  names the roadmap step that needs the answer: 1.7, 2.4, 3.1, 3.2, 3.5, 3.6, 3.7, 3.9, 4.2,
+  4.4, 5.1, 5.2, 5.3, 7.1.
 - [x] 0.5 Remaining gaps in the rule-script tests. The reviews of PR #1, PR #2 and PR #3 found
   them. This step closed the ones below that are not listed as known limits. The owner marked
   the step done with these limits listed (2026-11-25). Each known limit needs a test before the
@@ -494,7 +665,8 @@ in the script tests, and the changes to the way of working adopted on 2026-11-25
 
 With pure functions for names and confirmation, and a writer that never overwrites.
 
-- [x] 1.0 Envelope names (`is_envelope`, R1a): delivered with the project setup (0.1).
+- [x] 1.0 Envelope names (`is_envelope`, R1a): delivered with the project setup (0.1), except
+  `.tsr` and the bare names, which come in step 1.5.
 - [ ] 1.1 Portable names (`names` module, R32):
   `portable_name(raw) -> PortableName { name, changed }`.
   - Tests, one per rule of R32, in its order:
@@ -506,6 +678,9 @@ With pure functions for names and confirmation, and a writer that never overwrit
       run on macOS and Linux (`cfg(unix)`): on Windows safe Rust cannot build a name from them;
     - on Windows (`cfg(windows)`), an unpaired surrogate, which gives one `_`;
     - a valid U+FFFD, which stays;
+    - the bidirectional controls, each giving `_`. Each of U+202A–U+202E and U+2066–U+2069 is
+      tested, as a grid. At the boundaries, U+2029, U+202F, U+2065 and U+206A stay. Other
+      format characters stay: U+200E and U+200F are tested;
     - NFC, after the replacement and before the cut. An NFD name becomes NFC. `a<`, U+0338 and
       `b` gives `a_`, U+0338 and `b`, not `a≮b`. U+0958 85 times (255 bytes, 510 in NFC) is
       cut to 255 bytes;
@@ -524,10 +699,21 @@ With pure functions for names and confirmation, and a writer that never overwrit
       a grid. Names near a reserved one stay unchanged, with `changed` false: `CONTRACT.pdf`,
       `COM10.pdf`, `LPT10.pdf`, `COM⁴.pdf`, `x.CON.pdf`, and `CON`, U+00A0 and `.pdf` (a space is
       U+0020 only);
+    - the letter case of reserved names, in Unicode uppercase with `İ` counting as `I`.
+      `conın$` and `CONıN$` (`ı`, U+0131) are reserved, and so is `CONİN$` (`İ`, U+0130).
+      `CONI`, U+0307 and `N$` is reserved too: NFC in step 1 makes it `CONİN$`. `coni`, U+0307
+      and `n$` is reserved because NFC runs again after the uppercase (step 5). Near
+      names stay unchanged, with `changed` false: `CONÍN$` (`Í`, U+00CD), `ＣＯＮ.pdf` in
+      fullwidth letters, and `СON.pdf` with a Cyrillic `С` (U+0421);
     - the 255-byte limit, without breaking a character or the extension. The extension is the
       part from the last dot on: `x` 300 times and `.tar.gz` gives `x` 252 times and `.gz`. A
       cut inside a character steps back: `é` 200 times and `.pdf` gives `é` 125 times and
       `.pdf`, 254 bytes;
+    - the limit of 255 UTF-16 units in NFD (HFS+). `ǖ` (U+01D6) 85 times, exactly 255 units,
+      stays, with `changed` false. `ǖ` 127 times (254 bytes, 381 units) gives `ǖ` 85 times.
+      `ǖ` 85 times and `x` gives `ǖ` 85 times. A cut never breaks a character: `ǖ` 127 times
+      and `.pdf` gives `ǖ` 83 times and `.pdf`, 253 units. The count is the standard NFD (step
+      6): `ǖ` 84 times and `↚` (U+219A) twice (256 units in NFD) gives `ǖ` 84 times and one `↚`;
     - an extension of more than 32 bytes after its dot, cut with the stem (`.` or `a.`
       followed by 300 letters). In a name long enough to be cut: 32 bytes kept whole, 33 cut.
       The limit counts bytes, not characters: `x` 300 times, `.` and `é` 17 times (34 bytes
@@ -536,20 +722,27 @@ With pure functions for names and confirmation, and a writer that never overwrit
       `x` gives `_CON`);
     - a `_` after a cut that needs a second cut: `CON`, 300 spaces and `x.pdf` gives `_CON`,
       247 spaces and `.pdf`, 255 bytes.
-  - Property tests (`proptest`): the output is always valid on all three systems, and idempotent
-    (`portable(portable(x)) == portable(x)`).
+  - Property tests (`proptest`): the output is always valid on all three systems, with at most
+    255 UTF-16 units in NFD, and idempotent (`portable(portable(x)) == portable(x)`).
+  - Which cases are unit tests, and which are end to end? R34 tests two cases of R32 end to
+    end: an envelope named `.pdf.p7m`, and one whose name starts with `-` (owner's decision,
+    2026-12-07). The other cases stay unit tests of this step and of 1.2. In this step they are
+    a leading `-` or `.`, invalid UTF-8, leading spaces and trailing dots and spaces, unpaired
+    surrogates, a name that is only an extension, and `document`. The cut of a `(n)` variant is
+    a unit test of 1.2.
   - The owner answered eleven questions on 2026-12-02. What does a leading `-` or `.` become?
     What does a name that is only an extension become? How long can an extension be, and does
     its dot count? What does an empty name become? What does a reserved name become, which
     names are reserved, and do trailing spaces before the dot count? What does a forbidden
     character become, and how many `_` does invalid UTF-8 give? Where does the `(n)` of R17
-    go? R32 in `docs/design.md` holds the answers, with the order of its rules. "Before 1.1"
-    in "What is still open?" in `docs/design.md` waits for the owner. It asks about the
-    details the author added, the letter case of reserved names, format characters, HFS+ and the
-    cases of R34.
+    go? R32 in `docs/design.md` holds the answers, with the order of its rules. On 2026-12-07
+    the owner answered the questions on the letter case of reserved names, the bidirectional
+    controls, HFS+, the details the author added and the cases of R34. The same day the owner
+    decided NFC after the uppercase in step 5 of R32, and the standard NFD in step 6. R32, R34
+    and step 0.4 hold those answers.
   - Done when:
-    - R32 in `docs/design.md` holds the owner's eleven answers of 2026-12-02;
-    - the owner answered "Before 1.1", and R32, R34 or the roadmap holds each answer;
+    - R32 in `docs/design.md` holds the owner's eleven answers of 2026-12-02 and the answers
+      of 2026-12-07, and R34 holds its two end-to-end cases of 2026-12-07;
     - each rule above has a unit test, seen red first;
     - `changed` is true exactly when the name differs from the input (R32);
     - both property tests pass;
@@ -557,10 +750,9 @@ With pure functions for names and confirmation, and a writer that never overwrit
     - the PR names the R34 cases left and the step that tests them.
 - [ ] 1.2 Collision key and free name (R17, R32): `collision_key` ignores case and
   normalization. `next_free_name("x.pdf", taken)` gives `x (1).pdf`, `x (2).pdf`..., still
-  within the length limit. How a variant at the limit is cut waits for the owner: "Before 1.2"
-  in "What is still open?" in `docs/design.md`.
+  within the length limit. The owner confirmed on 2026-12-07 how a variant at the limit is cut
+  (R32).
   - Done when:
-    - the owner answered "Before 1.2", and R32 holds the answer;
     - `collision_key` gives one key for names that differ only in case or normalization;
     - `next_free_name` gives `(1)`, `(2)` in order, keeping the extension, within the length
       limit. The `(n)` goes before the extension of R32, the part from the last dot on:
@@ -575,7 +767,8 @@ With pure functions for names and confirmation, and a writer that never overwrit
       extension gives a 255-byte variant that ends in ` (1)`. The cut never breaks a character:
       `é` 125 times and `.pdf` gives `é` 123 times and ` (1).pdf`, 254 bytes. It makes room for
       a longer `(n)`: `x` 251 times and `.pdf`, with `(10)`, gives `x` 246 times and
-      ` (10).pdf`, 255 bytes;
+      ` (10).pdf`, 255 bytes. The limit in NFD counts too: `ǖ` 83 times and `.pdf` (253 units
+      in NFD) gives `ǖ` 82 times and ` (1).pdf`, 254 units. This cut is a unit test (R34);
     - the name a variant comes from counts as taken: `x` 247 times and ` (1).pdf` gives `x` 247
       times and ` (2).pdf`;
     - each `(n)` variant is a portable name (R32);
@@ -583,7 +776,8 @@ With pure functions for names and confirmation, and a writer that never overwrit
     - the NFC/NFD and case collisions R34 lists have tests at unit level;
     - the PR names the R34 cases left and the step that tests them.
 - [ ] 1.3 Output name from the envelope name (R16; R18 without content sniffing for now):
-  `Relazione.pdf.p7m` -> `Relazione.pdf`, nested `.pdf.p7m.tsd`, uppercase extensions.
+  `Relazione.pdf.p7m` -> `Relazione.pdf`, nested `.pdf.p7m.tsd`, uppercase extensions. The
+  output name of a `.tsr`, if it has one, waits for "Before 3.7" in `docs/design.md`.
   - Done when:
     - each of the three cases has a test;
     - an envelope name with a forbidden character gives a portable output name (1.1);
@@ -592,32 +786,52 @@ With pure functions for names and confirmation, and a writer that never overwrit
     - a name whose stem is empty after stripping (`.pdf.p7m`) has a test. The output is
       `_.pdf`: it keeps `.pdf` as its extension and does not start with `.` (R32);
     - `.m7m` names have a test too (R1a);
+    - a bare envelope name (`.p7m`, `.P7M`) has a test. The output is `document`, with no
+      extension until content sniffing (R18, step 3.8), as step 3 of R32 says;
     - the PR names the R34 cases left and the step that tests them.
-- [ ] 1.4 i18n skeleton (R27): pick the mechanism (Fluent or `rust-i18n`, decided with the
-  user), English and Italian, `--lang`, OS language detection. Needed before any message below.
-  First decide the questions "Before 1.4" in `docs/design.md`.
+- [ ] 1.4 i18n skeleton (R27): Fluent `.ftl` files embedded in the executable, English and
+  Italian, `--lang`, OS language detection (`sys-locale`). Needed before any message below.
+  The owner chose the mechanism and answered the questions on translations on 2026-12-10
+  (R27).
   - Done when:
-    - the owner's choice of mechanism and the answers "Before 1.4" are in `docs/design.md`;
     - tests cover `--lang`, the OS language and the English fallback (R27);
-    - a test covers `--lang` with a code that has no translation, as "Before 1.4" decides;
+    - `--lang` with a code that has no translation ends with exit code 2, and its message lists
+      the languages available (R27);
+    - an OS language with no translation gives English, with no error (R27);
+    - `--report-lang` with a code that has no translation ends with exit code 2 (R27);
     - a test fails when a source string has no Italian translation;
-    - a test loads a language from its translation files alone, with no code change (R27);
+    - a test loads a language from its `.ftl` file alone, with no code change (R27);
+    - a date and a number take the date pattern and the thousands separator of the language's
+      `.ftl` file, with a test in English and in Italian (R27);
+    - no crate of ICU4X is a dependency (R27);
     - a run with `--lang` saves no preference: it writes nothing but its own output (R27);
     - the placeholder message of `src/main.rs` is gone.
-- [ ] 1.5 Walk and count (R1b, R2, R19, R28). First decide the questions "Before 1.5" in
-  `docs/design.md`.
+- [ ] 1.5 Walk and count (R1a, R1b, R2, R19, R28). The owner answered the questions on the walk
+  on 2026-12-10 (R1a, R2, R5).
   - One or more folders, a row per folder and the total.
   - Regular files only. Symbolic links met during the walk are not followed (a selected one is
     resolved), and hidden folders are skipped; both are listed in the report. Unreadable folders
     are listed.
+  - A selected folder is always analysed, even when its name starts with `.`, when it is inside
+    a hidden folder, or when it is `.` or `..`. A selected symbolic link is followed, and the
+    plan shows the real path (R2, R19).
+  - `is_envelope` (R1a) also accepts `.tsr` and the bare names: `.p7m`, `.p7s`, `.tsd`, `.m7m`
+    and `.tsr`, in any letter case. A file with a bare name is a file to process, marked so
+    that the report flags its name with a warning that does not change the exit code.
   - Two counts (files to process, files of any kind), total size, subfolders.
   - Detection of sensitive folders: drive roots, home, Desktop, Documents, system folders,
     network share roots.
   - Detection of a risky run: a sensitive folder, or more than 10,000 files of any kind over all
     the folders, subfolders included.
   - Done when:
-    - the answers "Before 1.5" are in `docs/design.md`;
     - each bullet above has a test;
+    - a selected folder whose name starts with `.`, one inside a hidden folder, `check .` and
+      `check ..` are analysed; a hidden folder the walk finds is skipped and listed (R2);
+    - a selected symbolic link is counted under its real path, which the summary shows (R19);
+    - `is_envelope` accepts `.tsr` and each of the five bare names, in any letter case (`.P7M`
+      too); the unit test that refused `.p7m` changes, seen red first (R1a);
+    - a file with a bare name counts as a file to process and carries its mark. Step 4.2 shows
+      the warning in the report and tests that it changes no exit code (R1a, R13);
     - each kind of sensitive folder is tested selected directly and through a symbolic link
       (R34);
     - the risky-run limit is tested at 10,000 and 10,001 files, also as a total over several
@@ -625,35 +839,121 @@ With pure functions for names and confirmation, and a writer that never overwrit
     - overlapping folders count once, also by letter case, symbolic link or trailing slash;
     - all folders empty stop the run;
     - the PR names the R34 cases left and the step that tests them.
-- [ ] 1.6 Confirmation logic (R28–R30). First decide the questions "Before 1.6" in
-  `docs/design.md`.
+- [ ] 1.6 Confirmation logic (R28–R30). The owner answered the questions on confirmation on
+  2026-12-10 (R30).
   - Pure functions turn the counts, the folder, the way the run started (terminal, dialog via
     `--interactive`, or script) and `--plan` into the question to ask. They also parse the
     answer.
   - The question is a typed count (R28 risky run, R29) or a yes/no question with default No
     (R30). Typestate `ConfirmedPlan`.
+  - An answer that does not confirm stops the run with exit code 2, with no second question.
+    An extraction declined at the interactive end of a `check` run keeps the check's code
+    (R30).
+  - A typed number has digits only. Spaces around it and leading zeros are allowed (R30).
   - The dialogs themselves come with the menus (5.2).
   - Done when:
-    - the answers "Before 1.6" are in `docs/design.md`;
+    - after an answer that does not confirm, the question is not asked again. The message says
+      that nothing was done and how to start again, and the exit code is 2 (R30);
+    - an extraction declined at the interactive end of a `check` run keeps exit code 0 or 1
+      (R20, R30);
+    - the right number confirms with spaces before and after it and with leading zeros. A
+      number with a separator (`12.345`, `12,345`, `12 345`) does not. Only ASCII `0`–`9`
+      count as digits, and Unicode white space is trimmed at both ends. The dialog uses the
+      same parser (R30);
+    - a run declined in a dialog gives exit code 2, with the same exception as at the terminal
+      (R30);
     - tests cover each way a run starts, for each command, in an ordinary and in a risky run,
       with and without `--plan`;
     - only the right typed number confirms; any other answer never does (R30);
+    - a digit string longer than the integer type holds, such as 30 digits, does not confirm
+      and does not panic (R30);
     - a yes/no question defaults to No;
     - a `ConfirmedPlan` can be built only from a confirmed answer;
     - the confirmation cases R34 lists that these functions can test on their own have tests;
     - the PR names the R34 cases left and the step that tests them.
-- [ ] 1.7 Safe writer (R31). First decide the questions "Before 1.7" in `docs/design.md`.
+- [ ] 1.7 Safe writer (R31). The owner answered the questions on the safe writer on 2026-12-10
+  and 2026-12-11 (R31, R34). First decide the questions "Before 1.7" in `docs/design.md`, for
+  the parts they cover: what a run that only reads, such as `--plan`, does with the lock file,
+  a pending hash and a run writing at the same time; how temporary files are named; which
+  non-regular files count at the tool's names; whether a symbolic link at the lock file's
+  name is refused; and what happens when a private folder, or a folder above it, is a symbolic
+  link. The parts that wait are the runs that only read, the temporary names of the two-step
+  replace and their leftovers, the check for non-regular files other than symbolic links and
+  folders, the opening of the lock file, and the check of a private folder that is, or lies
+  under, a symbolic link. The rest of the step does not wait.
   - `create_new`, the next free name on a race, removal of partial files.
-  - The two-step replace of cache files and the manifest: a temporary file, then a rename.
+  - The two-step replace of cache files, the manifest and the indexes: a temporary file, then
+    a rename. The naming of temporary files waits for "Before 1.7".
+  - The index of each private folder, with the name and the hash of every file the tool writes
+    there (R31; SHA-256 is the author's detail).
+  - The pending hash: written into the index before a file is renamed to its name, marked done
+    after; a later run accepts a file with the recorded or the pending hash and completes the
+    index (R31).
+  - The lock file of each private folder: empty, with a fixed name. Before anything else in that
+    folder, each run opens it with create-if-missing (how it treats a symbolic link at that name
+    waits for "Before 1.7"), never writing or truncating it, and locks it with `flock` or
+    `LockFileEx` until its last write there (the author's detail). A second run waits for it and
+    says so in the console, at the terminal and from a script (R31); the dialog of a run started
+    from the context menu comes with step 5.2.
+  - The private folders, the cache folder and the folder of the manifest, and the exclusive
+    rename of the first creation of their files, with no fallback to a plain rename (R31). A
+    private folder that is, or lies under, a symbolic link waits for "Before 1.7".
+  - A selected folder that is a symbolic link is resolved once; documents and reports go into
+    the real folder (R31).
+  - The first pseudo-terminal test, with the dev-dependency `portable-pty` (R34).
   - Writing stays inside the folder (`..`, symbolic links); free-space check; re-check of
     originals.
   - The folder snapshot test helper (R34) is introduced here and used from now on.
   - Done when:
-    - the answers "Before 1.7" are in `docs/design.md`;
+    - a cache folder or a folder of the manifest that belongs to another user, or that others
+      may write to, stops the run with exit code 2 and names the folder and the reason. Each
+      of the two folders is tested, on macOS and Linux by mode and on Windows by ACLs. A folder
+      that others may only read, such as mode `0755`, is accepted. A folder the tool makes
+      gets mode `0700` on macOS and Linux (R31). A private folder that is, or lies under, a
+      symbolic link waits for "Before 1.7";
+    - on Windows, a folder with the ACLs it inherits by default under `%LOCALAPPDATA%` is
+      accepted, and so is a folder owned by Administrators or by SYSTEM. If CI cannot make a
+      folder owned by SYSTEM, the PR says so, and that case is checked by hand on the Windows
+      PC (the author's detail). A folder where another user or group, not SYSTEM,
+      Administrators or TrustedInstaller, may write stops the run with exit code 2 (R31);
+    - when a file the tool did not make is at a cache, manifest or index name at its first
+      creation, the run stops with exit code 2 and names the folder and the reason. That file
+      stays as it was (R31);
+    - on a later run, a file at a cache or manifest name that is not in the index, and one
+      whose hash differs from the index, each stop the run with exit code 2 and name the
+      folder and the reason. The file stays untouched, and the tool does not use it. With the
+      index missing, such a file stops the run the same way; a folder with none of them gets
+      a new index (R31). An index replaced by a process that runs as the user is a known
+      limit of R31, with no test;
+    - a replace stopped at each step, after the pending hash is written, after the file is
+      renamed, and before the hash is marked done, leaves a folder the next run accepts; that
+      run completes the index. A first creation stopped at each step does the same. A file
+      whose hash is neither the recorded nor the pending one still stops the run with exit
+      code 2 and stays untouched (R31). What happens to the temporary file a stopped run leaves
+      behind waits for "Before 1.7";
+    - the lock file of each private folder is opened with create-if-missing and locked before
+      anything else, and is never written or truncated. Two first runs at once on a new
+      folder: the second waits, then goes on. A run stopped after the lock file exists but
+      before the index does: the next run goes on and makes the index. After the first run in
+      a folder the index lists the lock file; a lock file the index does not list is still
+      accepted. A file at the lock file's name that is not empty, or not a regular file, stops
+      the run with exit code 2 (R31). Which other non-regular files count there, and what a
+      symbolic link at that name does, also one that points nowhere, wait for "Before 1.7";
+    - a second run on the same folder waits for the lock, says in the console that it is waiting, at
+      the terminal and from a script, and goes on once the first run ends. When the holder of the
+      lock is killed, the lock is freed and the waiting run goes on (R31);
+    - on a file system without the exclusive rename, the run stops with exit code 2 and names
+      the folder and the reason; no plain rename is made (R31);
+    - with a selected folder that is a symbolic link, documents and the report go into the
+      real folder, and the plan shows its path (R31);
+    - `portable-pty` is a dev-dependency, `cargo deny check` accepts it, and the first
+      pseudo-terminal test runs in CI on Windows, macOS and Linux (R34);
     - each bullet above has a test;
     - an existing file is never overwritten, also in a race;
     - no write leaves the folder through `..` or a symbolic link;
-    - a symbolic link or another non-regular file at a cache or manifest name is refused;
+    - a symbolic link, a folder or another non-regular file at a cache, manifest or index name
+      stops the run with exit code 2 (R31). Which other non-regular files count waits for
+      "Before 1.7";
     - a partly written file is removed only if the tool created it;
     - when the folder changed after the plan, the plan is rebuilt and confirmed again;
     - Ctrl+C finishes the current file and stops; the report records it from step 2.3 on;
@@ -692,18 +992,27 @@ One layer at a time: cryptography, certificates, trusted lists, chains, time sta
 
 - [ ] 3.1 `crypto`: digests, RSA PKCS#1 v1.5, RSA-PSS, ECDSA P-256/P-384/P-521 (R8). First
   decide the question "Before 3.1" in `docs/design.md`.
-- [ ] 3.2 `x509`: certificate fields, key usage, qualified/QSCD statements, validity (R9). First
-  decide the question "Before 3.2" in `docs/design.md`.
+- [ ] 3.2 `x509`: certificate fields, key usage, qualified/QSCD statements, validity (R9). A
+  certificate expired at the time of the check, with no time stamp proving an earlier time,
+  gives the warning of R9; its exit code waits for the question "Before 3.2" in
+  `docs/design.md`. The Rust test helpers make the not-yet-valid certificates, with fixed dates
+  ("Which test data do we use?").
 - [ ] 3.3 `xmldsig`: exclusive C14N and XML signature verification (R44), test first, fuzzed
   like `ber`.
 - [ ] 3.4 `tsl`: LOTL and national lists, signatures verified, embedded LOTL and Italian list,
   service history (R44, R48).
 - [ ] 3.5 Choice of lists from the certifiers' countries, download, cache, `--trust-lists`,
-  `--offline` (R45–R47). First decide the questions "Before 3.5" in `docs/design.md`.
+  `--offline` (R45–R47). The refresh goes through WinHTTP on Windows and rustls on macOS and
+  Linux. It adds `ring`, the one exception to "pure Rust", as a dependency; `deny.toml` does
+  not ban it, and its comment there records the reason. First
+  decide the questions "Before 3.5" in `docs/design.md`. The naming of temporary files and the
+  non-regular files at the tool's names come from the answers to "Before 1.7".
 - [ ] 3.6 Chain building against the TSL and the system store (R10). First decide the questions
   "Before 3.6" in `docs/design.md`.
-- [ ] 3.7 Countersignatures (R11); `tsp`: RFC 3161, `.tsd`, `.m7m` (R5, R12); detached `.p7s`
-  (R6). First decide the question "Before 3.7" in `docs/design.md`.
+- [ ] 3.7 Countersignatures (R11); `tsp`: RFC 3161, `.tsd`, `.m7m`, stand-alone `.tsr` (R5,
+  R12); detached `.p7s` (R6). First decide the questions "Before 3.7" in `docs/design.md`.
+  - A `.tsr` is an input of `1.0.0` (owner's decision, 2026-12-10). Its time stamp is verified
+    per R12.
   - A time stamp is a proved time (R9) only if it verifies per R12, with a chain to a
     trusted-list TSA.
   - Negative test: a forged or untrusted time stamp changes no verdict.
@@ -730,7 +1039,9 @@ A console summary, an accessible HTML report, JSON and a translated command line
   signatures not verified (R50).
 - [ ] 4.2 Accessible HTML report, WCAG 2.2 AA (R14, R36), with the PDF signatures not verified
   (R50), checker in CI (R39). It is written in the interface language, or in the one of
-  `--report-lang` (R27). First decide the questions "Before 4.2" in `docs/design.md`.
+  `--report-lang` (R27). It flags a file with a bare envelope name with a warning, and a test
+  shows that the warning changes no exit code (R1a, R13; the mark comes from step 1.5). First
+  decide the questions "Before 4.2" in `docs/design.md`.
 - [ ] 4.3 Full `--json` (R15), with the PDF signatures not verified (R50); parallel processing
   with a stable output order (R23).
 - [ ] 4.4 Command line and translated help, interactive end of run (R19, R20, R37). First decide
@@ -743,19 +1054,30 @@ Through a context menu with native dialogs, recorded in a manifest so that `unin
 remove it.
 
 - [ ] 5.1 Install manifest (R41). First decide how `create_new` applies to registry keys and
-  `.workflow` folders, and the other questions "Before 5.1" in `docs/design.md`.
+  `.workflow` folders, and the other questions "Before 5.1" in `docs/design.md`. What
+  `uninstall-menu` does with a foreign file, a changed listed file, or a symbolic link or a
+  folder at the manifest path waits for "Before 5.3".
 - [ ] 5.2 Context menu per OS (R21, R38) with the confirmation dialogs (R30); Windows "Installed
   apps" entry (R42). First decide the questions "Before 5.2" in `docs/design.md`: Enter in a
-  number field, what the shorter dialog summary must show, and the other questions.
-- [ ] 5.3 `uninstall` (R40–R43). First decide what happens to a file in the cache folder that
-  the tool did not write (questions "Before 5.3" in `docs/design.md`).
+  number field, what the shorter dialog summary must show, and the other questions. It also
+  builds the dialog of R31 for a run that waits for the lock of a folder: a test shows the
+  focus on Cancel, exit code 2 after Cancel, and the run going on by itself when the lock is
+  free (R31, R34; the waiting itself is tested in step 1.7).
+- [ ] 5.3 `uninstall` (R40–R43). In the tool's folders it removes only the files the index
+  lists, the index, the lock file and the tool's own temporary files, and lists and leaves any
+  other file (R40). Its temporary files are known by the naming that "Before 1.7" decides.
+  First decide the questions "Before 5.3" in `docs/design.md`: how it removes a lock file that
+  a waiting run holds; whether it goes on or stops with exit code 2 at a foreign file; and
+  what it does with a listed file whose hash differs, and with a symbolic link or a folder at
+  the manifest path.
 
 ## Phase 6: how do we release it?
 
 As one self-contained executable per platform, tested on the company PC before `1.0.0`.
 
 - [ ] 6.1 Builds for all targets; `.deb`, `.rpm`, `.tar.gz` (R24, R25); one self-contained
-  executable per platform, pure Rust (R22, enforced by `cargo deny`); version tag (R26).
+  executable per platform, pure Rust (R22, enforced by `cargo deny`; the one exception,
+  `ring`, is in "Which exceptions are recorded?" in `docs/design.md`); version tag (R26).
 - [ ] 6.2 Test on the company Windows PC (antivirus, SmartScreen, AppLocker) with the real
   corpus.
 - [ ] 6.3 Manual accessibility checks, `docs/accessibility.md` (R39); user guide (R37).

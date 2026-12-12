@@ -1053,7 +1053,7 @@ sizes() {
 }
 # near_sizes <file> <file>: as many primitive values, each within 8 bytes of the other. Between
 # runs only the ECDSA signatures and the TSTInfo of the token (its nonce) change size. A P-256
-# signature in DER is 72 bytes at most: 70 to 72 in most runs, 69 about once in 600, and 63 or
+# signature in DER is 72 bytes at most: 70 to 72 in most runs, 69 about once in 500, and 63 or
 # less with a chance near 2^-56. A nonce is 9 bytes at most. The smallest private key in DER that
 # OpenSSL reads is 30 bytes (secp112r1, no public key). The largest value here that no signature
 # or other check binds is a 20-byte key identifier: 8 bytes more cannot hold such a key.

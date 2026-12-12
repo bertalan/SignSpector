@@ -84,7 +84,7 @@ Yes, seven:
   - requirements `R44.` and roadmap steps `3.4`;
   - the reviewer's `VERDICT:` line and the audit report skeleton;
   - the front matter of agent prompts;
-  - headings such as `### Before 1.5 (walk and count)` in "What is still open?" in
+  - headings such as `### Before 3.1 (crypto)` in "What is still open?" in
     `docs/design.md`, which roadmap steps point to.
 - Audit reports in `docs/audits/` are records: they are never rewritten.
 
